@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, jsonify, request
 from cross_team_cases import CASES, TargetJobError
 from state import connect
 from tester_service.client import (
-    CommunicationError, DEFAULT_TARGETS, ERROR_SOURCES, RESPONSE_LIMIT,
+    CommunicationError, ERROR_SOURCES, RESPONSE_LIMIT,
     RUN_SECONDS, SETUP_SECONDS, TargetClient, TargetError,
     base_url, code_coverage, unavailable, valid_text,
 )
