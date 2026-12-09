@@ -5,7 +5,8 @@ from uuid import uuid4
 
 from flask import Blueprint, current_app, jsonify, request
 
-from cross_team_cases import CASES, TargetJobError
+from cross_team_cases import CASES
+from tester_service.checks import TargetJobError
 from state import connect
 from tester_service.client import (
     CommunicationError, ERROR_SOURCES, RESPONSE_LIMIT,
