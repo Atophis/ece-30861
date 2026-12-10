@@ -91,11 +91,23 @@ The encoder accepts 16- and 24-bit PCM WAV and FLAC in mono or stereo at 44.1 or
 
 Each 100 ms hop carries one of eight equally spaced tones from 3 to 7.2 kHz. A 16-hop sync and 48-hop marker recur every 12.8 seconds. Each core is followed by 64 extension hops from the public SHA-256 sequence. The peak added tone is capped at −45 dBFS and 4% of local RMS amplitude, with 5 ms fades at hop boundaries. Quiet passages and samples with limited headroom may carry weaker evidence.
 
-Detection works from the audio alone, including cropped clips with enough of the sequence. A full core takes 6.4 seconds. The detector searches overlapping windows for at least 12 of 16 sync symbols and 39 of 48 marker symbols. It looks for corroboration from an extension or a repeated core when the clip permits. Two aligned cores can also fill gaps in each other. The JSON report shows the best individual alignment, erasures, coverage, and any combined evidence under `repeated_core_evidence`. These thresholds are experimental. A positive result identifies the public FH-v1 pattern.
+Detection works from the audio alone, including cropped clips with enough of the sequence. A full core takes 6.4 seconds. The JSON report shows the best individual alignment, erasures, coverage, and any combined evidence under `repeated_core_evidence`. These thresholds are experimental. A positive result identifies the public FH-v1 pattern.
 
 Use `--verify` to require a positive detection before the output appears. A silent source or a failed verification returns a degraded result with `output_published: false`. The project HTTP service uses its metadata watermark and the legacy browser uses its own marker. FH-v1 is available through the CLI and Python interfaces above.
 
 Run the audio tests with `.\.venv\Scripts\python.exe -m unittest -v test_audio_fh`. Set `$env:ECE30861_LONG_AUDIO_TESTS='1'` to include the full-length duration and tail checks.
+
+### Recovering and evaluating quieter marks
+
+The `fh-v1-trial-2` detector combines five 20 ms measurements for each hop, weighting noisy intervals less. It estimates the phase shift from the sync tones to separate competing frequencies after a crop. The core still needs at least 12 of 16 sync and 39 of 48 marker matches. Two aligned repetitions can supply complementary observations. Longer clips need corroboration from another core or a recognized extension.
+
+For a positive result, `cleaned_sequence` gives the observed sync and marker digits and the offsets used to recover them. A question mark indicates missing or conflicting evidence. The detector preserves observed errors. `extension.symbols` belongs to the frame at `extension.core_offset_seconds` because the extension can change between frames. The detector reads the audio without rewriting it.
+
+**Plan for reducing audibility**
+
+1. Compare the current encoder with versions that reduce only the added watermark by 5, 10, and 15 dB. For an aligned source `x` and marked copy `y`, the test signal is `x + (y - x) * 10 ** (-reduction_db / 20)`. Start with 10 dB for speech. Also test a version that reduces each tone in passages with little energy near its frequency.
+2. Use separate recordings for tuning and evaluation. Include quiet speech, music, environmental sounds and broadband noise. Measure detection, false alarms and inconclusive results for full files, random crops, and MP3/AAC round trips. Keep unmarked controls for every condition.
+3. Compare the original and marked versions in randomized, level-matched blind listening trials. Record how often listeners distinguish them and report confidence intervals. Choose a default only after evaluating both audibility and software recovery on the intended material.
 
 ## Legacy browser and CLI
 

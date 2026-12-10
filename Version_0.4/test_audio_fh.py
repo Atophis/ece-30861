@@ -232,6 +232,7 @@ class AudioFileTests(unittest.TestCase):
         sf.write(self.source, 0.1 * np.sin(2 * np.pi * 4800 * times) + noise, rate)
         result = detect_audio_watermark(self.source)
         self.assertEqual(result["status"], "MARKER_NOT_FOUND", result)
+        self.assertIsNone(result["cleaned_sequence"])
         sf.write(self.source, np.zeros(rate * 30), rate)
         result = watermark_audio(self.source, self.output, verify=True)
         self.assertEqual(result["status"], "degraded", result)
@@ -283,6 +284,100 @@ class AudioFileTests(unittest.TestCase):
         self.assertAlmostEqual(second - first, 12.8, delta=0.1)
         self.assertGreaterEqual(evidence["sync"]["matches"], 12)
         self.assertGreaterEqual(evidence["marker"]["matches"], 39)
+        recovered = both["cleaned_sequence"]
+        self.assertEqual(recovered["offsets_seconds"], evidence["offsets"])
+        self.assertEqual(recovered["sync"] + recovered["marker"], SYNC + MARKER)
+
+    def test_quieter_mark_with_bursts_and_off_grid_crop(self):
+        """Only the watermark is attenuated. Each hop also contains a transient."""
+        for rate in (44100, 48000):
+            with self.subTest(rate=rate):
+                hop = rate // 10
+                rng = np.random.default_rng(rate)
+                source = 0.12 * np.sin(2 * np.pi * 220 * np.arange(30 * rate) / rate)
+                source += rng.normal(0, 0.0006, source.size)
+                # The noisy portion moves within each hop. An unweighted
+                # measurement of the whole hop will often favor the noise.
+                samples = source.reshape(-1, hop)
+                for row in samples:
+                    start = rng.integers(hop // 5, 3 * hop // 5)
+                    row[start:start + hop // 5] += rng.normal(0, 0.1, hop // 5)
+                sf.write(self.source, source, rate, subtype="PCM_24")
+                self.output.unlink(missing_ok=True)
+                self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
+                clean, _ = sf.read(self.source)
+                marked, _ = sf.read(self.output)
+                quiet = clean + (marked - clean) * 10 ** (-15 / 20)
+                start = 11 * rate + 137
+                stop = start + 12 * rate
+                sf.write(self.clip, clean[start:stop], rate, subtype="PCM_24")
+                self.assertNotEqual(detect_audio_watermark(self.clip)["status"], "MARKER_DETECTED")
+                sf.write(self.clip, quiet[start:stop], rate, subtype="PCM_24")
+                report = detect_audio_watermark(self.clip)
+                self.assertEqual(report["status"], "MARKER_DETECTED", report)
+                self.assertEqual(report["detection_threshold_profile"], "fh-v1-trial-2")
+                self.assertGreaterEqual(report["marker"]["matches"], 39)
+                self.assertAlmostEqual(report["best_candidate_offset_seconds"],
+                                       12.8 - start / rate, delta=0.04)
+
+    def test_sync_phase_separates_competing_tones_after_a_crop(self):
+        rate = 48000
+        hop = rate // 10
+        write_carrier(self.source, 30 * rate, rate)
+        self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
+        marked, _ = sf.read(self.output)
+        # Half the marker hops contain a second carrier of the same amplitude,
+        # shifted 90 degrees out of phase. Only sync reveals the crop phase.
+        times = np.arange(hop) / rate
+        for index in range(0, 48, 2):
+            rival = (int(MARKER[index]) + 3) % 8
+            start = (128 + 16 + index) * hop
+            marked[start:start + hop] += 10 ** (-45 / 20) * np.cos(
+                2 * np.pi * (3000 + 600 * rival) * times
+            )
+        start = 11 * rate + 137
+        sf.write(self.clip, marked[start:start + 10 * rate], rate)
+        result = detect_audio_watermark(self.clip)
+        self.assertEqual(result["status"], "MARKER_DETECTED", result)
+        self.assertEqual(result["cleaned_sequence"]["marker"], MARKER)
+
+    def test_cleaned_sequence_preserves_conflicts_and_missing_symbols(self):
+        rate = 48000
+        hop = rate // 10
+        write_carrier(self.source, 30 * rate, rate)
+        self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
+        marked, _ = sf.read(self.output)
+        # Both cores miss one symbol and carry the same incorrect symbol.
+        # Another symbol disagrees between otherwise valid cores.
+        for offset in (0, 128):
+            marked[(offset + 20) * hop:(offset + 21) * hop] = 0
+            marked[(offset + 30) * hop:(offset + 31) * hop] = marked[3 * hop:4 * hop]
+        marked[32 * hop:33 * hop] = marked[2 * hop:3 * hop]
+        sf.write(self.clip, marked, rate)
+        report = detect_audio_watermark(self.clip)
+        self.assertEqual(report["status"], "MARKER_DETECTED", report)
+        recovered = report["cleaned_sequence"]
+        self.assertEqual(len(recovered["offsets_seconds"]), 2)
+        expected = list(SYNC + MARKER)
+        expected[20], expected[30], expected[32] = "?", SYNC[3], "?"
+        self.assertEqual(recovered["sync"] + recovered["marker"], "".join(expected))
+        self.assertEqual(report["extension"]["symbols"], FIRST_EXTENSION)
+
+    def test_sync_alone_cannot_reconstruct_a_marker(self):
+        rate = 44100
+        hop = rate // 10
+        write_carrier(self.source, 30 * rate, rate)
+        self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
+        data, _ = sf.read(self.output)
+        # Retain genuine sync tones and permute the marker order. This also
+        # preserves its spectrum and the phase of each transferred hop.
+        for start in (0, 128):
+            marker = data[(start + 16) * hop:(start + 64) * hop].reshape(48, hop)
+            marker[:] = marker[::-1].copy()
+        sf.write(self.clip, data, rate)
+        result = detect_audio_watermark(self.clip)
+        self.assertEqual(result["status"], "INCONCLUSIVE", result)
+        self.assertIsNone(result["cleaned_sequence"])
 
     def test_conflicting_extension_order_is_inconclusive(self):
         rate = 44100

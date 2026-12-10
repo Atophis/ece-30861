@@ -1,4 +1,4 @@
-"""Blind FH-v1 recognition using overlapping Hann windows and ordered symbols."""
+"""Blind FH-v1 recognition using noise-weighted tone measurements and ordered symbols."""
 
 from dataclasses import dataclass
 
@@ -13,7 +13,7 @@ STEPS_PER_HOP = 5
 FRAME_STEPS = 128 * STEPS_PER_HOP
 CORE_STEPS = 64 * STEPS_PER_HOP
 OFFSET_LIMIT = 64
-THRESHOLD_PROFILE = "fh-v1-trial-1"
+THRESHOLD_PROFILE = "fh-v1-trial-2"
 SYNC_MIN = 12
 MARKER_MIN = 39
 EXTENSION_MIN = 48
@@ -22,27 +22,66 @@ PAIR_MARKER_MIN = 32
 PAIR_MAX_ERRORS = 4
 
 
-def _decisions(windows, taper, bins):
-    """Estimate each tone relative to nearby frequencies and stationary carriers."""
-    magnitude = np.abs(np.fft.rfft(windows * taper, axis=1))
-    magnitude *= 2 / taper.sum()
-    tones = magnitude[:, bins]
-    # Reference bins lie 50, 100 and 150 Hz away from the expected carrier.
-    neighborhood = magnitude[:, bins[:, None] + np.array([-9, -6, -3, 3, 6, 9])]
-    background = np.median(neighborhood, axis=2)
-    if len(windows) >= 25:
-        # A steady musical partial should not win every hop. Hopping symbols
-        # generally leave each bin empty for most of this local analysis block.
-        background = np.maximum(background, np.quantile(tones, 0.25, axis=0))
-    prominence = tones / np.maximum(background, 0.000015)
+def _tone_evidence(samples, taper, bins, noise_floor):
+    """Measure complex sine coefficients and local interference every 20 ms."""
+    windows = samples.reshape(-1, len(taper))
+    spectrum = np.fft.rfft(windows * taper, axis=1) * (2j / taper.sum())
+    tones = spectrum[:, bins]
+    # Skip the immediately adjacent bins, which receive energy from the taper.
+    neighbors = bins[:, None] + np.array([-5, -4, -3, -2, 2, 3, 4, 5])
+    noise = np.median(np.abs(spectrum[:, neighbors]), axis=2)
+    if len(windows) >= 100:
+        # A stationary whistle has nearly constant phase and amplitude.
+        # Subtract it only where present, so a dropout stays silent.
+        center = np.median(tones.real, axis=0) + 1j * np.median(tones.imag, axis=0)
+        distance = np.abs(tones - center)
+        spread = np.quantile(distance, 0.8, axis=0)
+        stable = np.abs(center) > 4 * spread
+        present = distance < np.abs(tones)
+        tones -= np.where(stable & present, center, 0)
+    return tones, np.maximum(noise, noise_floor)
+
+
+def _combine_steps(tones, noise):
+    """Integrate five adjacent measurements, reducing the weight of noisy intervals."""
+    windows = np.lib.stride_tricks.sliding_window_view(tones, STEPS_PER_HOP, axis=0)
+    noise = np.lib.stride_tricks.sliding_window_view(noise, STEPS_PER_HOP, axis=0)
+    # Every carrier completes an integer number of cycles per step. The signal
+    # adds in phase across a hop, even when a crop shifts its starting phase.
+    floor = 0.04 * np.median(noise, axis=2, keepdims=True)
+    weights = 1 / np.maximum(noise, floor) ** 2
+    uncertainty = np.sqrt(np.sum((noise * weights) ** 2, axis=2))
+    return np.sum(windows * weights, axis=2) / uncertainty
+
+
+def _decisions(prominence, minimum):
+    """Keep only a distinct winner. An unresolved hop is an erasure (-1)."""
     ranking = np.argsort(prominence, axis=1)
-    rows = np.arange(len(windows))
+    rows = np.arange(len(prominence))
     winner = ranking[:, -1]
     first = prominence[rows, winner]
     second = prominence[rows, ranking[:, -2]]
-    decisive = (first >= 2.5) & (first >= 1.30 * second)
-    symbols = np.where(decisive, winner, -1).astype(np.int8)
-    return symbols, np.log1p(first).astype(np.float32)
+    decisive = (first >= minimum) & (first >= 1.30 * second)
+    return np.where(decisive, winner, -1).astype(np.int8)
+
+
+def _recover_symbols(evidence, symbols, core, phases):
+    """Use the sync tones to estimate a crop's phase, independently of the marker."""
+    sync = core[:16]
+    matched = np.flatnonzero(symbols[:16] == sync)
+    if len(matched) < 5 or len(np.unique(sync[matched])) < 3:
+        return symbols
+    tones = evidence[matched, sync[matched]]
+    # Equal votes keep a loud interfering frequency from dominating the fit.
+    alignment = (phases[:, sync[matched]] * (tones / np.abs(tones))).real.mean(axis=1)
+    best = int(alignment.argmax())
+    if alignment[best] < 0.85:
+        return symbols
+    # Score all eight carriers, including those that contradict the protocol.
+    # Only resolve previously ambiguous observations, never overwrite a decision.
+    projected = (evidence * phases[best]).real
+    recovered = _decisions(projected, minimum=2.25)
+    return np.where(symbols < 0, recovered, symbols)
 
 
 def _counts(observed, expected):
@@ -54,6 +93,11 @@ def _counts(observed, expected):
         "coverage": decided / total, "score_all": matches / total,
         "score_observed": matches / decided if decided else None,
     }
+
+
+def _symbol_text(symbols):
+    """Preserve unknowns and observed errors, even when the template is known."""
+    return "".join("?" if symbol < 0 else str(symbol) for symbol in symbols)
 
 
 @dataclass
@@ -88,11 +132,15 @@ def _frame_gap(previous, current):
 
 
 class _CoreSearch:
-    def __init__(self):
+    def __init__(self, rate):
         self.core = np.asarray(CORE, dtype=np.int8)
         self.blocks = np.asarray(EXTENSION, dtype=np.int8).reshape(16, 64)
+        # A crop shifts all carriers by multiples of one 600 Hz phase.
+        period = rate // np.gcd(rate, 600)
+        offsets = np.arange(period)[:, None] / rate
+        self.phases = np.exp(-2j * np.pi * offsets * FREQUENCIES)
         self.symbols = np.empty(0, dtype=np.int8)
-        self.strengths = np.empty(0, dtype=np.float32)
+        self.evidence = np.empty((0, len(FREQUENCIES)), dtype=np.complex64)
         self.base = 0
         self.best = None
         self.confirmed = None
@@ -106,6 +154,7 @@ class _CoreSearch:
         self.last_block = None
         self.length_classes = {1, 2, 4, 8, 16}
         self.pair_evidence = None
+        self.pair_symbols = None
         self.partial = False
 
     def _confirm(self, candidate):
@@ -128,6 +177,17 @@ class _CoreSearch:
         if self.pair_evidence is None or marker["matches"] > self.pair_evidence["marker"]["matches"]:
             self.pair_evidence = {"offsets": [previous.offset / 50, current.offset / 50],
                                   "sync": sync, "marker": marker}
+            self.pair_symbols = merged
+
+    def _cleaned_sequence(self):
+        if self.pair_evidence:
+            symbols = self.pair_symbols
+            offsets = self.pair_evidence["offsets"]
+        else:
+            symbols = self.confirmed.symbols
+            offsets = [self.confirmed.offset / 50]
+        return {"offsets_seconds": offsets, "sync": _symbol_text(symbols[:16]),
+                "marker": _symbol_text(symbols[16:])}
 
     def _record(self, candidate):
         if self.last_core is not None:
@@ -153,17 +213,20 @@ class _CoreSearch:
         self.last_block = candidate.offset, candidate.block
 
     def _consider(self, start):
-        selected = slice(start, start + CORE_STEPS, STEPS_PER_HOP)
-        received = self.symbols[selected]
+        selected = slice(start, start + FRAME_STEPS, STEPS_PER_HOP)
+        evidence = self.evidence[selected]
+        frame = _recover_symbols(evidence, self.symbols[selected], self.core, self.phases)
+        received = frame[:64]
         correct = received == self.core
+        strengths = np.log1p(np.abs(evidence[:64]).max(axis=1))
         candidate = _Candidate(self.base + start, _counts(received[:16], self.core[:16]),
                                _counts(received[16:], self.core[16:]),
-                               float(self.strengths[selected][correct].sum()), received.copy())
+                               float(strengths[correct].sum()), received.copy())
         if self.best is None or candidate.rank() > self.best.rank():
             self.best = candidate
         if not (candidate.has_core() or candidate.can_combine()):
             return
-        extension = self.symbols[start + CORE_STEPS:start + FRAME_STEPS:STEPS_PER_HOP]
+        extension = frame[64:]
         if len(extension):
             votes = (extension == self.blocks[:, :len(extension)]).sum(axis=1)
             block = int(votes.argmax())
@@ -176,6 +239,7 @@ class _CoreSearch:
             candidate.extension = dict(_counts(observed, self.blocks[block]),
                                        block_index=block if unique else None, analyzed_hops=len(extension),
                                        core_offset_seconds=candidate.offset / 50,
+                                       symbols=_symbol_text(observed),
                                        recognized=candidate.block is not None)
         # Several window phases can describe one core; keep only its best alignment.
         if self.pending and candidate.offset - self.pending.offset > STEPS_PER_HOP:
@@ -191,7 +255,9 @@ class _CoreSearch:
         observed = view[:starts, ::STEPS_PER_HOP]
         sync = (observed[:, :16] == self.core[:16]).sum(axis=1)
         marker = (observed[:, 16:] == self.core[16:]).sum(axis=1)
-        qualified = np.flatnonzero((sync >= PAIR_SYNC_MIN) & (marker >= PAIR_MARKER_MIN))
+        # This shortlist controls phase refinement only. The final sync,
+        # marker and corroboration requirements still apply.
+        qualified = np.flatnonzero((sync >= 5) & (marker >= 12))
         self.partial |= bool(np.any((sync >= 8) & (marker >= 24)))
         self._check_fragments(observed[:, :16])
         # Keep the strongest rejected alignment for diagnostics, too.
@@ -200,7 +266,7 @@ class _CoreSearch:
             self._consider(int(start))
         self.base += starts
         self.symbols = self.symbols[starts:]
-        self.strengths = self.strengths[starts:]
+        self.evidence = self.evidence[starts:]
 
     def _check_fragments(self, observed):
         # A cropped boundary may contain only part of the marker or its sync.
@@ -208,9 +274,10 @@ class _CoreSearch:
             self.partial = any(np.any((observed == part).sum(axis=1) >= 13)
                                for part in self.core.reshape(4, 16))
 
-    def add(self, symbols, strengths):
+    def add(self, evidence):
+        symbols = _decisions(np.abs(evidence), minimum=2.75)
         self.symbols = np.concatenate((self.symbols, symbols))
-        self.strengths = np.concatenate((self.strengths, strengths))
+        self.evidence = np.concatenate((self.evidence, evidence))
         self._scan(len(self.symbols) - FRAME_STEPS + 1)
 
     def finish(self, total_steps):
@@ -259,6 +326,7 @@ class _CoreSearch:
             "analyzed_duration_seconds": frames / rate, "cores_found": self.core_count,
             "strong_cores_found": self.strong_count, "extension_blocks_found": self.extension_count,
             "candidate_offsets": self.offsets, "repeated_core_evidence": self.pair_evidence,
+            "cleaned_sequence": self._cleaned_sequence() if status == "MARKER_DETECTED" else None,
             "candidate_offsets_truncated": len(self.offsets) < self.core_count,
             "best_candidate_offset_seconds": self.best.offset / 50 if self.best else None,
             "sync": self.best.sync if self.best else None, "marker": marker,
@@ -273,24 +341,34 @@ class _CoreSearch:
 def _analyze(audio):
     rate = audio.samplerate
     step = rate // 50
-    taper = np.hanning(3 * step).astype(np.float32)
-    bins = np.rint(np.array(FREQUENCIES) * len(taper) / rate).astype(int)
-    search = _CoreSearch()
-    tail = np.empty(0, dtype=np.float32)
+    taper = np.ones(step, dtype=np.float32)
+    ramp = round(0.002 * rate)
+    taper[:ramp] = np.hanning(2 * ramp)[:ramp]
+    taper[-ramp:] = taper[:ramp][::-1]
+    bins = np.array(FREQUENCIES) // 50
+    # A quarter of one PCM step guards against numerical peaks in quiet bins.
+    # Using the source precision keeps low-level 24-bit evidence usable.
+    noise_floor = 0.25 / (2 ** (15 if audio.subtype == "PCM_16" else 23))
+    search = _CoreSearch(rate)
+    tail_tones = np.empty((0, len(bins)), dtype=np.complex64)
+    tail_noise = np.empty((0, len(bins)), dtype=np.float32)
     frames = active = 0
     for samples in audio.blocks(blocksize=256 * step, dtype="float32", always_2d=True):
         # The common in-phase marker survives an ordinary stereo downmix.
         mono = samples.mean(axis=1) if samples.shape[1] == 2 else samples[:, 0]
         active += int(np.count_nonzero(np.abs(mono) >= 0.0001))
-        # Center the first 60 ms analysis window at the first hop's midpoint.
-        data = np.concatenate((tail, mono[step:] if frames == 0 else mono))
         frames += len(samples)
-        if len(data) < len(taper):
-            tail = data
+        complete = len(mono) // step * step
+        if not complete:
             continue
-        windows = np.lib.stride_tricks.sliding_window_view(data, len(taper))[::step]
-        search.add(*_decisions(windows, taper, bins))
-        tail = data[len(windows) * step:]
+        tones, noise = _tone_evidence(mono[:complete], taper, bins, noise_floor)
+        tones = np.concatenate((tail_tones, tones))
+        noise = np.concatenate((tail_noise, noise))
+        if len(tones) >= STEPS_PER_HOP:
+            search.add(_combine_steps(tones, noise))
+        # Carry the last four subwindows into the next batch exactly once.
+        tail_tones = tones[1 - STEPS_PER_HOP:]
+        tail_noise = noise[1 - STEPS_PER_HOP:]
     if frames != audio.frames:
         raise AudioError("INVALID_AUDIO", "The decoded sample count disagrees with the audio stream.")
     return search.report(frames, rate, active)
