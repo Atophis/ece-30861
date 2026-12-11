@@ -14,7 +14,7 @@ import yaml
 from state import connect
 from .cases import CASES
 from .client import (
-    CALL_SECONDS, DEFAULT_TARGETS, ERROR_SOURCES, RESPONSE_LIMIT, RUN_SECONDS, SETUP_SECONDS,
+    DEFAULT_TARGETS, ERROR_SOURCES, RESPONSE_LIMIT, SETUP_SECONDS,
     CommunicationError, TargetClient, TargetError, base_url, valid_text,
 )
 from .runner import initial_report, run_suite
