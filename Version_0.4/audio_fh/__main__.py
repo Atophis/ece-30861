@@ -15,7 +15,7 @@ def main() -> int:
     encode.add_argument("output", type=Path, help="New output path")
     encode.add_argument("--verify", action="store_true", help="Require blind detection before publishing")
     detect = commands.add_parser("detect", help="Search a WAV or FLAC file for FH-v1")
-    detect.add_argument("input", type=Path, help="Recording or excerpt to analyze")
+    detect.add_argument("input", type=Path, help="WAV or FLAC recording or excerpt, at least 30 seconds long")
     args = parser.parse_args()
 
     if args.command == "encode":

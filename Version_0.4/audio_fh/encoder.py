@@ -1,5 +1,6 @@
 """Bounded-memory FH-v1 encoding for seekable PCM WAV and FLAC."""
 
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -13,7 +14,10 @@ from .protocol import (
 )
 
 
-MAX_PEAK = 10 ** (-45 / 20)
+MIN_PEAK_DBFS = -55
+MAX_PEAK_DBFS = -45
+MIN_PEAK = 10 ** (MIN_PEAK_DBFS / 20)
+MAX_PEAK = 10 ** (MAX_PEAK_DBFS / 20)
 RMS_FRACTION = 0.04
 QUIET_RMS = 1e-4
 RAMP_SECONDS = 0.005
@@ -49,18 +53,20 @@ def _tone_bank(rate, length):
     fade = 0.5 - 0.5 * np.cos(np.pi * np.arange(ramp) / ramp)
     tones[:, :ramp] *= fade
     tones[:, -ramp:] *= fade[::-1]
+    # A sampled sine may miss its mathematical crest (e.g. 4.8 kHz at 48 kHz).
+    # Give each carrier the same measured peak after sampling and fading.
+    peaks = np.max(np.abs(tones), axis=1, keepdims=True)
+    np.divide(tones, peaks, out=tones, where=peaks > 0)
     return tones
 
 
-def _mix_hop(samples, tone, scale):
-    """Return whether any PCM changed, whether headroom limited it, and whether it was quiet."""
+def _mix_hop(samples, tone, scale, min_peak, max_peak):
+    """Add the same tone to each channel and measure its actual PCM peak."""
     # DC offsets do not mask an audible tone. Remove each channel's mean only
     # in the energy measurement, leaving the original samples intact.
     dc = samples.mean(axis=0)
     rms = np.sqrt(max(0.0, np.mean(np.square(samples)) - np.mean(dc * dc)))
-    if rms < QUIET_RMS:
-        return False, False, True
-    amplitude = min(MAX_PEAK, rms * RMS_FRACTION)
+    amplitude = max(min_peak, min(max_peak, rms * RMS_FRACTION))
     # Round the addition to the original sample lattice, preserving untouched samples.
     delta = np.rint(amplitude * scale * tone) / scale
     highest_sample = 1 - 1 / scale
@@ -72,15 +78,19 @@ def _mix_hop(samples, tone, scale):
         limited = bool(np.any((delta > upper) | (delta < lower)))
         np.clip(delta, lower, upper, out=delta)
     samples += delta[:, None]
-    return bool(np.any(delta)), limited, False
+    return float(np.max(np.abs(delta))), limited, rms < QUIET_RMS
 
 
 def _write_marked(audio, output, cycle, result):
     hop = audio.samplerate // HOPS_PER_SECOND
     tones = _tone_bank(audio.samplerate, hop)
     scale = 2 ** (15 if audio.subtype == "PCM_16" else 23)
+    # Round inward on the PCM lattice so the stored difference is in range.
+    min_peak = math.ceil(MIN_PEAK * scale) / scale
+    max_peak = math.floor(MAX_PEAK * scale) / scale
     buffer = np.empty((32 * hop, audio.channels), dtype=np.float64)
     frames_written = hops = changed_hops = limited_hops = quiet_hops = 0
+    weakest, strongest = 1.0, 0.0
     while True:
         block = audio.read(out=buffer)
         if not len(block):
@@ -88,8 +98,12 @@ def _write_marked(audio, output, cycle, result):
         for start in range(0, len(block), hop):
             samples = block[start : start + hop]
             bank = tones if len(samples) == hop else _tone_bank(audio.samplerate, len(samples))
-            changed, limited, quiet = _mix_hop(samples, bank[cycle[hops % len(cycle)]], scale)
-            changed_hops += int(changed)
+            tone = bank[cycle[hops % len(cycle)]]
+            peak, limited, quiet = _mix_hop(samples, tone, scale, min_peak, max_peak)
+            if len(samples) == hop:
+                weakest = min(weakest, peak)
+                strongest = max(strongest, peak)
+            changed_hops += int(peak > 0)
             limited_hops += int(limited)
             quiet_hops += int(quiet)
             hops += 1
@@ -103,7 +117,10 @@ def _write_marked(audio, output, cycle, result):
         marked_hops=changed_hops,
         clipping_prevention_events=limited_hops,
         complete_cycles_embedded=frames_written // (hop * len(cycle)),
+        min_hop_peak_dbfs=20 * math.log10(weakest) if weakest else None,
+        max_hop_peak_dbfs=20 * math.log10(strongest) if strongest else None,
     )
+    return weakest >= min_peak
 
 
 def _publish(staged, destination):
@@ -115,7 +132,7 @@ def _publish(staged, destination):
 
 
 def watermark_audio(input_path, output_path, profile=PROFILE, *, verify=False):
-    """Write a new WAV or FLAC. With verify=True, require blind detection before publication."""
+    """Mix FH-v1 throughout a WAV or FLAC of at least 30 seconds, preserving its timeline."""
     result = {
         "profile_version": profile,
         "output_published": False,
@@ -154,14 +171,14 @@ def watermark_audio(input_path, output_path, profile=PROFILE, *, verify=False):
                         skipped_tags.append(name)
                 if skipped_tags:
                     result["omitted_metadata_fields"] = skipped_tags
-                _write_marked(audio, output, cycle, result)
+                full_coverage = _write_marked(audio, output, cycle, result)
 
         with open_audio(staged) as check:
             if (check.frames, check.samplerate, check.channels) != (frames, rate, result["channel_count"]):
                 raise AudioError("OUTPUT_ERROR", "The encoded file failed its format and frame-count check.")
-        if not result["marked_hops"]:
-            result.update(status="degraded", error_code="NO_EMBEDDABLE_SIGNAL",
-                          explanation="Every hop was erased by low energy or available headroom.")
+        if not full_coverage:
+            result.update(status="degraded", error_code="INSUFFICIENT_HEADROOM",
+                          explanation="A full hop could not reach −55 dBFS without clipping a channel.")
             return result
         if verify:
             from .detector import detect_audio_watermark

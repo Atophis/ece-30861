@@ -5,7 +5,10 @@ from dataclasses import dataclass
 import numpy as np
 import soundfile as sf
 
-from .protocol import CORE, EXTENSION, FREQUENCIES, PROFILE, AudioError, open_audio, require_profile
+from .protocol import (
+    CORE, EXTENSION, FREQUENCIES, MIN_SECONDS, PROFILE, AudioError,
+    open_audio, require_profile, validate_duration,
+)
 
 
 # One analysis step is 20 ms, one symbol is five steps, one frame is 128 symbols.
@@ -290,52 +293,55 @@ class _CoreSearch:
             self._record(self.pending)
 
     def report(self, frames, rate, active_samples):
-        total_steps = frames // (rate // 50)
-        self.finish(total_steps)
-        if total_steps < CORE_STEPS:
-            status = "INSUFFICIENT_AUDIO"
-            explanation = "A complete FH-v1 core requires 6.4 seconds of audio."
+        self.finish(frames // (rate // 50))
+        # Every eligible recording has room for corroboration from a complete
+        # extension or a second aligned core, even after an arbitrary crop.
+        if self.confirmed is not None and self.length_classes:
+            status = "MARKER_DETECTED"
+            explanation = "The ordered FH-v1 tones met the experimental recognition thresholds."
+            self.best = self.confirmed
         elif self.core_count:
-            # A crop can contain just one full core and no full extension.
-            first = round(self.offsets[0] * 50)
-            only_core_fits = first < FRAME_STEPS - 2 and total_steps + 2 < first + FRAME_STEPS
-            if only_core_fits and self.best.has_core():
-                self._confirm(self.best)
-            if self.confirmed is not None and self.length_classes:
-                status = "MARKER_DETECTED"
-                explanation = "The ordered FH-v1 tones met the experimental recognition thresholds."
-                self.best = self.confirmed
-            else:
-                status = "INCONCLUSIVE"
-                explanation = "The core and extension evidence did not establish a consistent FH-v1 sequence."
+            status = "INCONCLUSIVE"
+            explanation = "The core and extension evidence did not establish a consistent FH-v1 sequence."
         elif active_samples < frames * 0.05:
             status = "INCONCLUSIVE"
             explanation = "Too little signal was present for a reliable negative result."
-        elif self.partial or total_steps < FRAME_STEPS:
+        elif self.partial:
             status = "INCONCLUSIVE"
-            explanation = "The recording yielded partial evidence or may omit a complete aligned core."
+            explanation = "The recording yielded only part of the expected FH-v1 sequence."
         else:
             status = "MARKER_NOT_FOUND"
             explanation = "The search did not find the supported FH-v1 sequence."
-        marker = self.best.marker if self.best else None
-        inferred = None
-        if self.extension_count >= 2 and len(self.length_classes) == 1:
-            inferred = 64 * next(iter(self.length_classes))
-        return {
-            "status": status, "profile_version": PROFILE, "detection_threshold_profile": THRESHOLD_PROFILE,
-            "analyzed_duration_seconds": frames / rate, "cores_found": self.core_count,
-            "strong_cores_found": self.strong_count, "extension_blocks_found": self.extension_count,
-            "candidate_offsets": self.offsets, "repeated_core_evidence": self.pair_evidence,
-            "cleaned_sequence": self._cleaned_sequence() if status == "MARKER_DETECTED" else None,
-            "candidate_offsets_truncated": len(self.offsets) < self.core_count,
-            "best_candidate_offset_seconds": self.best.offset / 50 if self.best else None,
-            "sync": self.best.sync if self.best else None, "marker": marker,
-            "extension": self.best_extension or (self.best.extension if self.best else None),
-            "marker_match_score": marker["score_all"] if marker else None,
-            "observation_coverage": marker["coverage"] if marker else None,
-            "erasure_count": marker["erasures"] if marker else None,
-            "inferred_length_class": inferred, "explanation": explanation,
-        }
+        return _report(status, frames / rate, explanation, self)
+
+
+def _report(status, duration, explanation, search=None):
+    """Keep the same evidence fields when the duration gate precludes a search."""
+    best = search.best if search else None
+    marker = best.marker if best else None
+    offsets = search.offsets if search else []
+    core_count = search.core_count if search else 0
+    extension = search.best_extension if search else None
+    inferred = None
+    if search and search.extension_count >= 2 and len(search.length_classes) == 1:
+        inferred = 64 * next(iter(search.length_classes))
+    return {
+        "status": status, "profile_version": PROFILE, "detection_threshold_profile": THRESHOLD_PROFILE,
+        "source_duration_seconds": duration, "required_minimum_seconds": MIN_SECONDS,
+        "analyzed_duration_seconds": duration, "cores_found": core_count,
+        "strong_cores_found": search.strong_count if search else 0,
+        "extension_blocks_found": search.extension_count if search else 0,
+        "candidate_offsets": offsets, "repeated_core_evidence": search.pair_evidence if search else None,
+        "cleaned_sequence": search._cleaned_sequence() if status == "MARKER_DETECTED" else None,
+        "candidate_offsets_truncated": len(offsets) < core_count,
+        "best_candidate_offset_seconds": best.offset / 50 if best else None,
+        "sync": best.sync if best else None, "marker": marker,
+        "extension": extension or (best.extension if best else None),
+        "marker_match_score": marker["score_all"] if marker else None,
+        "observation_coverage": marker["coverage"] if marker else None,
+        "erasure_count": marker["erasures"] if marker else None,
+        "inferred_length_class": inferred, "explanation": explanation,
+    }
 
 
 def _analyze(audio):
@@ -375,12 +381,19 @@ def _analyze(audio):
 
 
 def detect_audio_watermark(input_path, profile=PROFILE):
-    """Search decoded audio for FH-v1 and return JSON-serializable evidence."""
+    """Search recordings of at least 30 seconds and return JSON-serializable evidence."""
     try:
         require_profile(profile)
         with open_audio(input_path) as audio:
+            # open_audio verifies the complete WAV/FLAC timeline before yielding.
+            frames, rate = audio.frames, audio.samplerate
+            validate_duration(frames, rate)
             return _analyze(audio)
     except AudioError as exc:
+        if exc.code == "SOURCE_TOO_SHORT":
+            report = _report("INSUFFICIENT_AUDIO", frames / rate, str(exc))
+            report["error_code"] = exc.code
+            return report
         return {"status": exc.code, "profile_version": profile, "explanation": str(exc)}
     except (OSError, sf.SoundFileError) as exc:
         return {"status": "INVALID_AUDIO", "profile_version": profile, "explanation": str(exc)}

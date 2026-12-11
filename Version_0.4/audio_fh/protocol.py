@@ -45,8 +45,8 @@ CORE = SYNC + MARKER
 EXTENSION = _symbols(b"EXTENSION", max(EXTENSION_LENGTHS))
 
 
-def extension_length(source_frames, sample_rate):
-    """Size one cycle from decoded sample frames per channel."""
+def validate_duration(source_frames, sample_rate):
+    """Apply the same exact sample-frame boundary to embedding and detection."""
     if sample_rate not in SUPPORTED_RATES:
         raise AudioError("UNSUPPORTED_AUDIO", "FH-v1 requires a 44100 or 48000 Hz sample rate.")
     if source_frames < MIN_SECONDS * sample_rate:
@@ -55,6 +55,11 @@ def extension_length(source_frames, sample_rate):
             f"Source must contain at least {MIN_SECONDS} seconds of audio "
             f"(measured {source_frames / sample_rate:.9f} seconds, {source_frames} frames at {sample_rate} Hz).",
         )
+
+
+def extension_length(source_frames, sample_rate):
+    """Size one cycle from decoded sample frames per channel."""
+    validate_duration(source_frames, sample_rate)
     design_frames = min(source_frames, DESIGN_LIMIT_SECONDS * sample_rate)
     complete_hops = design_frames // (sample_rate // HOPS_PER_SECOND)
     return min(max(EXTENSION_LENGTHS), 1 << ((complete_hops // 4).bit_length() - 1))

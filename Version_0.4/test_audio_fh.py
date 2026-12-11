@@ -47,7 +47,8 @@ def observed_symbol(stream, hop_index):
     hop_size = stream.samplerate // 10
     stream.seek(hop_index * hop_size)
     samples = stream.read(hop_size, always_2d=True).mean(axis=1)
-    power = np.abs(np.fft.rfft(samples * np.hanning(hop_size))) ** 2
+    # Zero-pad the FFT alone for a partial final hop to keep the same bin spacing.
+    power = np.abs(np.fft.rfft(samples * np.hanning(len(samples)), n=hop_size)) ** 2
     # A 100 ms transform places the eight carriers at bins 300, 360, ..., 720.
     energy = power[300:721:60]
     if np.max(energy) < 1e-5:
@@ -92,7 +93,21 @@ class AudioFileTests(unittest.TestCase):
         self.output = self.folder / "marked.wav"
         self.clip = self.folder / "clip.wav"
 
-    def test_source_duration_boundaries(self):
+    def assert_short_query(self, path, frames, rate):
+        report = detect_audio_watermark(path)
+        self.assertEqual(report["status"], "INSUFFICIENT_AUDIO", report)
+        self.assertEqual(report["error_code"], "SOURCE_TOO_SHORT")
+        self.assertEqual(report["required_minimum_seconds"], 30)
+        self.assertAlmostEqual(report["source_duration_seconds"], frames / rate)
+        self.assertAlmostEqual(report["analyzed_duration_seconds"], frames / rate)
+        self.assertEqual(report["candidate_offsets"], [])
+        self.assertEqual(report["cores_found"], 0)
+        self.assertEqual(report["extension_blocks_found"], 0)
+        for field in ("sync", "marker", "extension", "repeated_core_evidence", "cleaned_sequence",
+                      "marker_match_score", "observation_coverage", "inferred_length_class"):
+            self.assertIsNone(report[field], field)
+
+    def test_encoding_and_detection_duration_boundaries(self):
         for rate in (44100, 48000):
             for channels in (1, 2):
                 for delta in (-1, 0, 1):
@@ -107,11 +122,31 @@ class AudioFileTests(unittest.TestCase):
                         if delta < 0:
                             self.assertEqual(result["error_code"], "SOURCE_TOO_SHORT")
                             self.assertFalse(self.output.exists())
+                            self.assert_short_query(self.source, frames, rate)
                         else:
                             self.assertEqual(result["status"], "success", result)
                             with sf.SoundFile(self.output) as stream:
                                 self.assertEqual((len(stream), stream.samplerate, stream.channels),
                                                  (frames, rate, channels))
+                            report = detect_audio_watermark(self.output)
+                            self.assertEqual(report["status"], "MARKER_DETECTED", report)
+                            self.assertAlmostEqual(report["analyzed_duration_seconds"], frames / rate)
+                            if delta == 0:
+                                copy_clip(self.output, self.clip, 0, frames - 1)
+                                self.assert_short_query(self.clip, frames - 1, rate)
+
+    def test_short_marked_recordings_are_ineligible_on_both_paths(self):
+        rate = 48000
+        write_carrier(self.source, 31 * rate, rate)
+        self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
+        target = self.folder / "rejected.wav"
+        for frames in (rate, 64 * (rate // 10), 128 * (rate // 10), 25 * rate, 30 * rate - 48):
+            with self.subTest(frames=frames):
+                copy_clip(self.output, self.clip, 0, frames)
+                self.assert_short_query(self.clip, frames, rate)
+                result = watermark_audio(self.clip, target)
+                self.assertEqual(result["error_code"], "SOURCE_TOO_SHORT", result)
+                self.assertFalse(target.exists())
 
     def test_failed_write_preserves_existing_destination_and_source(self):
         write_carrier(self.source, 30 * 48000, 48000)
@@ -141,16 +176,26 @@ class AudioFileTests(unittest.TestCase):
         self.assertEqual(detect_audio_watermark(self.source)["status"], "UNSUPPORTED_AUDIO")
         self.assertEqual(watermark_audio(self.source, self.output)["error_code"], "UNSUPPORTED_AUDIO")
 
-    def test_emitted_tone_order_through_cycle_wrap(self):
+    def test_tone_order_cycle_wrap_and_partial_tail_without_time_shift(self):
         rate = 48000
-        write_carrier(self.source, 30 * rate + 37, rate, 2)
+        frames = 30 * rate + 37 * (rate // 1000) + 5
+        write_carrier(self.source, frames, rate, 2)
+        original, _ = sf.read(self.source, dtype="int16")
+        # Unique bookends reveal inserted, removed or shifted audio at either end.
+        original[:2] = [[22000, -9887], [-13517, 11284]]
+        original[-2:] = [[-17003, 522], [23247, -25567]]
+        sf.write(self.source, original, rate)
         result = watermark_audio(self.source, self.output)
         self.assertEqual(result["status"], "success", result)
         self.assertEqual(result["complete_cycles_embedded"], 2)
+        marked, _ = sf.read(self.output, dtype="int16")
+        self.assertEqual(marked.shape, original.shape)
+        delta = marked.astype(np.int32) - original
+        self.assertLessEqual(np.abs(delta).max(), 32768 * 10 ** (-45 / 20) + 1)
         expected = list(map(int, SYNC + MARKER + FIRST_EXTENSION))
         with sf.SoundFile(self.output) as stream:
-            actual = [observed_symbol(stream, index) for index in range(300)]
-        self.assertEqual(actual, [expected[index % 128] for index in range(300)])
+            actual = [observed_symbol(stream, index) for index in range(301)]
+        self.assertEqual(actual, [expected[index % 128] for index in range(301)])
 
     def test_flac_streaminfo_must_agree_with_decoded_frames(self):
         rate = 44100
@@ -174,6 +219,47 @@ class AudioFileTests(unittest.TestCase):
                 self.assertFalse(self.output.exists())
                 self.assertEqual(detect_audio_watermark(source)["status"], expected)
 
+    def test_stored_watermark_peak_range_for_every_hop(self):
+        # Subtract decoded PCM so the host audio and its own peak cannot
+        # influence the measurement. Each section contains all eight tones.
+        for rate in (44100, 48000):
+            for bits in (16, 24):
+                with self.subTest(rate=rate, bits=bits):
+                    wave = np.sin(2 * np.pi * 220 * np.arange(10 * rate) / rate)
+                    source = np.concatenate((np.zeros_like(wave), 0.1 * wave, 0.4 * wave))
+                    sf.write(self.source, source, rate, subtype=f"PCM_{bits}")
+                    self.output.unlink(missing_ok=True)
+                    report = watermark_audio(self.source, self.output)
+                    self.assertEqual(report["status"], "success", report)
+                    original, _ = sf.read(self.source)
+                    marked, _ = sf.read(self.output)
+                    delta = (marked - original).reshape(300, rate // 10)
+                    peaks = np.max(np.abs(delta), axis=1)
+                    levels = 20 * np.log10(peaks)
+                    self.assertGreaterEqual(levels.min(), -55)
+                    self.assertLessEqual(levels.max(), -45)
+                    self.assertAlmostEqual(report["min_hop_peak_dbfs"], levels.min())
+                    self.assertAlmostEqual(report["max_hop_peak_dbfs"], levels.max())
+                    scale = 2 ** (bits - 1)
+                    self.assertTrue(np.all(peaks[:100] * scale == np.ceil(scale * 10 ** (-55 / 20))))
+                    self.assertTrue(np.all(peaks[200:] * scale == np.floor(scale * 10 ** (-45 / 20))))
+                    np.testing.assert_allclose(peaks[100:200], 0.04 * 0.1 / np.sqrt(2), atol=1 / scale)
+                    self.assertEqual(report["marked_hops"], 300)
+                    self.assertEqual(report["erased_hops"], 0)
+
+    def test_blocked_hop_cannot_publish_a_gap(self):
+        rate = 44100
+        samples = np.zeros((30 * rate, 2), dtype=np.int16)
+        # Opposite full-scale rails leave no room for a common stereo offset.
+        samples[15 * rate:15 * rate + rate // 10] = (32767, -32768)
+        sf.write(self.source, samples, rate)
+        report = watermark_audio(self.source, self.output)
+        self.assertEqual(report["status"], "degraded", report)
+        self.assertEqual(report["error_code"], "INSUFFICIENT_HEADROOM")
+        self.assertEqual(report["erased_hops"], 1)
+        self.assertFalse(report["output_published"])
+        self.assertFalse(self.output.exists())
+
     def test_quiet_hops_headroom_and_stereo_downmix(self):
         rate = 48000
         write_carrier(self.source, 30 * rate, rate, 2)
@@ -187,8 +273,9 @@ class AudioFileTests(unittest.TestCase):
         self.assertGreaterEqual(result["low_energy_hops"], 10)
         self.assertGreater(result["clipping_prevention_events"], 0)
         marked, _ = sf.read(self.output, dtype="int16")
-        self.assertTrue(np.all(marked[:rate] == 0))
         delta = marked.astype(np.int32) - samples
+        quiet_peaks = np.abs(delta[:rate]).reshape(10, rate // 10, 2).max(axis=1)
+        np.testing.assert_allclose(quiet_peaks, 32768 * 10 ** (-55 / 20), atol=1)
         # The trial peak is -45 dBFS. Allow two 16-bit quantization steps.
         bound = 32768 * 10 ** (-45 / 20) + 2
         self.assertLessEqual(np.abs(delta).max(), bound)
@@ -199,7 +286,7 @@ class AudioFileTests(unittest.TestCase):
         sf.write(self.clip, marked.astype(float).mean(axis=1) / 131072, rate)
         self.assertEqual(detect_audio_watermark(self.clip)["status"], "MARKER_DETECTED")
 
-    def test_blind_detection_in_lossless_roundtrip_and_short_crop(self):
+    def test_lossless_roundtrip_and_short_flac_rejection(self):
         rate = 44100
         source = self.folder / "original.flac"
         output = self.folder / "marked.flac"
@@ -213,44 +300,66 @@ class AudioFileTests(unittest.TestCase):
         self.assertGreaterEqual(full["cores_found"], 2)
         self.assertGreaterEqual(full["extension_blocks_found"], 2)
         self.assertEqual(full["inferred_length_class"], 64)
-        # Core starts about 0.46 s into this 12 s clip, between search grid points.
         crop = self.folder / "excerpt.flac"
-        copy_clip(output, crop, 12 * rate + rate // 3 + 197, 12 * rate)
-        result = detect_audio_watermark(crop)
-        self.assertEqual(result["status"], "MARKER_DETECTED", result)
-        self.assertEqual(result["inferred_length_class"], None)
-        marker = result["marker"]
+        copy_clip(output, crop, 1, 30 * rate - 1)
+        self.assert_short_query(crop, 30 * rate - 1, rate)
+        rejected = watermark_audio(crop, self.output)
+        self.assertEqual(rejected["error_code"], "SOURCE_TOO_SHORT")
+        self.assertFalse(self.output.exists())
+        marker = full["marker"]
         self.assertEqual(marker["matches"] + marker["errors"] + marker["erasures"], 48)
         self.assertEqual(marker["coverage"], (48 - marker["erasures"]) / 48)
         self.assertEqual(marker["score_all"], marker["matches"] / 48)
 
+    def test_thirty_second_crops_at_start_middle_and_end(self):
+        rate = 44100
+        frames = 90 * rate + 731
+        length = 30 * rate
+        write_carrier(self.source, frames, rate)
+        self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
+        starts = {"start": 0, "middle": 30 * rate + 197, "end": frames - length}
+        period = 128 * (rate // 10)
+        for position, start in starts.items():
+            with self.subTest(position=position):
+                copy_clip(self.output, self.clip, start, length)
+                result = detect_audio_watermark(self.clip)
+                self.assertEqual(result["status"], "MARKER_DETECTED", result)
+                self.assertEqual(result["analyzed_duration_seconds"], 30)
+                self.assertAlmostEqual(result["candidate_offsets"][0], (-start % period) / rate,
+                                       delta=0.04)
+                if position == "middle":
+                    self.assertIsNone(result["inferred_length_class"])
+
     def test_clean_controls_and_silence(self):
         rate = 48000
         # Unmarked audio containing a strong in-bank tone and broadband noise.
-        times = np.arange(rate * 15) / rate
+        times = np.arange(rate * 30) / rate
         noise = np.random.default_rng(30861).normal(0.0, 0.025, len(times))
         sf.write(self.source, 0.1 * np.sin(2 * np.pi * 4800 * times) + noise, rate)
         result = detect_audio_watermark(self.source)
         self.assertEqual(result["status"], "MARKER_NOT_FOUND", result)
         self.assertIsNone(result["cleaned_sequence"])
         sf.write(self.source, np.zeros(rate * 30), rate)
-        result = watermark_audio(self.source, self.output, verify=True)
-        self.assertEqual(result["status"], "degraded", result)
-        self.assertFalse(result["output_published"])
-        self.assertFalse(self.output.exists())
         self.assertEqual(detect_audio_watermark(self.source)["status"], "INCONCLUSIVE")
-        copy_clip(self.source, self.clip, rate, 3 * rate)
-        self.assertEqual(detect_audio_watermark(self.clip)["status"], "INSUFFICIENT_AUDIO")
+        result = watermark_audio(self.source, self.output, verify=True)
+        self.assertEqual(result["status"], "success", result)
+        self.assertTrue(result["output_published"])
+        self.assertEqual(result["verification_status"], "MARKER_DETECTED")
+        self.assertEqual(result["marked_hops"], 300)
+        self.assertEqual(detect_audio_watermark(self.output)["status"], "MARKER_DETECTED")
+        with sf.SoundFile(self.output) as stream:
+            self.assertEqual(observed_symbol(stream, 0), int(SYNC[0]))
+            self.assertEqual(observed_symbol(stream, 299), int((SYNC + MARKER)[299 % 128]))
 
     def test_partial_marker_does_not_score_as_complete(self):
         rate = 48000
         write_carrier(self.source, 30 * rate, rate)
         self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
+        # Only the first sync and 16 marker symbols survive on the 30 s carrier.
+        data, _ = sf.read(self.source)
         with sf.SoundFile(self.output) as stream:
-            snippet = stream.read(8 * rate)
-        # Leave sync and the first 16 of 48 marker symbols, erase the rest.
-        snippet[32 * (rate // 10):] = 0
-        sf.write(self.clip, snippet, rate)
+            data[:32 * (rate // 10)] = stream.read(32 * (rate // 10))
+        sf.write(self.clip, data, rate)
         result = detect_audio_watermark(self.clip)
         self.assertEqual(result["status"], "INCONCLUSIVE", result)
         self.assertLess(result["marker_match_score"], 0.8)
@@ -261,16 +370,21 @@ class AudioFileTests(unittest.TestCase):
         hop = rate // 10
         write_carrier(self.source, 30 * rate, rate)
         self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
-        with sf.SoundFile(self.output) as stream:
-            clip = stream.read((128 + 80) * hop)
+        clean, _ = sf.read(self.source)
+        marked, _ = sf.read(self.output)
+        clip = clean.copy()
         for frame, residue in enumerate((0, 2)):
             start = frame * 128 * hop
+            stop = start + 64 * hop
+            isolated = clean.copy()
+            isolated[start:stop] = marked[start:stop]
             # Erase 4 of 16 sync symbols and 12 of 48 marker symbols; use
             # different positions in each frame. Remove the extension evidence.
             for symbol in range(residue, 64, 4):
-                clip[start + symbol * hop:start + (symbol + 1) * hop] = 0
-            clip[start + 64 * hop:start + 128 * hop] = 0
-            sf.write(self.clip, clip[start:start + 80 * hop], rate)
+                section = slice(start + symbol * hop, start + (symbol + 1) * hop)
+                isolated[section] = clean[section]
+            clip[start:stop] = isolated[start:stop]
+            sf.write(self.clip, isolated, rate)
             one = detect_audio_watermark(self.clip)
             self.assertEqual(one["status"], "INCONCLUSIVE", one)
             self.assertLess(one["marker"]["matches"], 39)
@@ -294,7 +408,7 @@ class AudioFileTests(unittest.TestCase):
             with self.subTest(rate=rate):
                 hop = rate // 10
                 rng = np.random.default_rng(rate)
-                source = 0.12 * np.sin(2 * np.pi * 220 * np.arange(30 * rate) / rate)
+                source = 0.12 * np.sin(2 * np.pi * 220 * np.arange(42 * rate) / rate)
                 source += rng.normal(0, 0.0006, source.size)
                 # The noisy portion moves within each hop. An unweighted
                 # measurement of the whole hop will often favor the noise.
@@ -309,7 +423,7 @@ class AudioFileTests(unittest.TestCase):
                 marked, _ = sf.read(self.output)
                 quiet = clean + (marked - clean) * 10 ** (-15 / 20)
                 start = 11 * rate + 137
-                stop = start + 12 * rate
+                stop = start + 30 * rate
                 sf.write(self.clip, clean[start:stop], rate, subtype="PCM_24")
                 self.assertNotEqual(detect_audio_watermark(self.clip)["status"], "MARKER_DETECTED")
                 sf.write(self.clip, quiet[start:stop], rate, subtype="PCM_24")
@@ -317,26 +431,26 @@ class AudioFileTests(unittest.TestCase):
                 self.assertEqual(report["status"], "MARKER_DETECTED", report)
                 self.assertEqual(report["detection_threshold_profile"], "fh-v1-trial-2")
                 self.assertGreaterEqual(report["marker"]["matches"], 39)
-                self.assertAlmostEqual(report["best_candidate_offset_seconds"],
-                                       12.8 - start / rate, delta=0.04)
+                self.assertAlmostEqual(report["candidate_offsets"][0], 12.8 - start / rate, delta=0.04)
 
     def test_sync_phase_separates_competing_tones_after_a_crop(self):
         rate = 48000
         hop = rate // 10
-        write_carrier(self.source, 30 * rate, rate)
+        write_carrier(self.source, 42 * rate, rate)
         self.assertEqual(watermark_audio(self.source, self.output)["status"], "success")
         marked, _ = sf.read(self.output)
         # Half the marker hops contain a second carrier of the same amplitude,
         # shifted 90 degrees out of phase. Only sync reveals the crop phase.
         times = np.arange(hop) / rate
-        for index in range(0, 48, 2):
-            rival = (int(MARKER[index]) + 3) % 8
-            start = (128 + 16 + index) * hop
-            marked[start:start + hop] += 10 ** (-45 / 20) * np.cos(
-                2 * np.pi * (3000 + 600 * rival) * times
-            )
+        for core in (128, 256):
+            for index in range(0, 48, 2):
+                rival = (int(MARKER[index]) + 3) % 8
+                start = (core + 16 + index) * hop
+                marked[start:start + hop] += 10 ** (-45 / 20) * np.cos(
+                    2 * np.pi * (3000 + 600 * rival) * times
+                )
         start = 11 * rate + 137
-        sf.write(self.clip, marked[start:start + 10 * rate], rate)
+        sf.write(self.clip, marked[start:start + 30 * rate], rate)
         result = detect_audio_watermark(self.clip)
         self.assertEqual(result["status"], "MARKER_DETECTED", result)
         self.assertEqual(result["cleaned_sequence"]["marker"], MARKER)
@@ -390,8 +504,8 @@ class AudioFileTests(unittest.TestCase):
             stream.seek(3 * frame)
             block3 = stream.read(frame)
             stream.seek(frame)
-            block1 = stream.read(frame)
-        sf.write(self.clip, np.concatenate((block3, block1)), rate)
+            rest = stream.read(30 * rate - frame)
+        sf.write(self.clip, np.concatenate((block3, rest)), rate)
         result = detect_audio_watermark(self.clip)
         self.assertEqual(result["status"], "INCONCLUSIVE", result)
         self.assertEqual(result["extension_blocks_found"], 2)
@@ -420,10 +534,11 @@ class AudioFileTests(unittest.TestCase):
                 self.assertEqual(result["cycle_symbol_count"], 2048)
                 self.assertEqual(result["complete_cycles_embedded"], (frames // (rate // 10)) // 2048)
                 if seconds > 600:
-                    start = (seconds - 25) * rate + rate // 7
-                    copy_clip(self.output, self.clip, start, 24 * rate)
+                    start = (seconds - 31) * rate + rate // 7
+                    copy_clip(self.output, self.clip, start, 30 * rate)
                     late = detect_audio_watermark(self.clip)
                     self.assertEqual(late["status"], "MARKER_DETECTED", late)
+                    self.assertEqual(late["analyzed_duration_seconds"], 30)
                     cycle = build_cycle(1024)
                     with sf.SoundFile(self.output) as stream:
                         for hop in (6000, 6144, seconds * 10 - 1):
