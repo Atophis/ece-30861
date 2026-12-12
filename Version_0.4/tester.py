@@ -29,11 +29,12 @@ except ImportError as exc:
 
 
 from testing.test_wavelet_watermark import WaveletTests
+from testing.test_layered_watermark import LayeredTests
 
 
 def run_tests(quick=False, report_path=None):
     """Run local checks and return 0 for success, 1 for failed checks, or 2 for a report error."""
-    classes = [ImageTests, WaveletTests, WebTests, ConfigurationTests, CommandLineTests]
+    classes = [ImageTests, WaveletTests, LayeredTests, WebTests, ConfigurationTests, CommandLineTests]
     if not quick:
         classes.append(MediaTests)
     suite = unittest.TestSuite(
