@@ -1,7 +1,9 @@
 import random
 from PIL import Image
 import math
-
+import hashlib
+import io
+from dataclasses import dataclass
 
 def addPoint(dx, dy, toggle):
     if toggle == 1:
@@ -276,9 +278,7 @@ def findFinalPixels(width, height):
 # Blind spread-spectrum/QIM hybrid. A fixed signature is spread over keyed
 # pixel pairs; quantization suppresses host-image interference at each chip.
 # This detects presence, rather than storing a user-defined message.
-import hashlib
-import io
-from dataclasses import dataclass
+
 
 
 @dataclass(frozen=True)
