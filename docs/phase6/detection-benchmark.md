@@ -1,6 +1,6 @@
 # Phase 6 · AIMark detection accuracy
 
-**AC-04 passed on the paired dataset.** On December 5, 2026, Version 0.4 classified all 100 cases correctly both in process and through the local HTTP API. Only 10 of 50 previously marked files retained detectable marks after separate transformations.
+**Integrated-source AC-04 result (December 12, 2026):** 100/100 classifications correct on AIMark Version 0.4 `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768). The supplementary transformation robustness result was 10/50 (20%). Historical December 5 local and local-HTTP results are retained below and are not the integrated CI run.
 
 ## Requirement and scope
 
@@ -10,7 +10,7 @@ REQ-04 requires detection of the standardized marking in WAV, MP3, PNG, JPEG and
 
 ## Measured results
 
-The [local JSON](detection-results.json) and [HTTP JSON](detection-http-results.json) record individual decisions, source recipes, hashes, versions and timings. Both ran from commit `5723ecaa623541fb26ab6d9fe3b0538deb7a5f6f`, based on restructure `1c9f42c5f86b43cbfd334d6055cd200b1bd3994b`. The server was a temporary Uvicorn instance of the same checkout mounted at /system on loopback. The HTTP client leaves the remote implementation SHA null because the contract does not expose it.
+The [historical local JSON](detection-results.json) and [historical HTTP JSON](detection-http-results.json) record individual decisions, source recipes, hashes, versions and timings. Both ran from commit `5723ecaa623541fb26ab6d9fe3b0538deb7a5f6f`, based on `restructure` commit `1c9f42c5f86b43cbfd334d6055cd200b1bd3994b`. The server was a temporary Uvicorn instance of that same checkout mounted at `/system` on loopback. The HTTP client leaves the remote implementation SHA null because the contract does not expose it.
 
 | Format | Cases per run | TP | TN | FP | FN | Errors | Accuracy | Local seconds | HTTP seconds |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -22,6 +22,28 @@ The [local JSON](detection-results.json) and [HTTP JSON](detection-http-results.
 | **Total** | **100** | **50** | **50** | **0** | **0** | **0** | **100%** | **0.892** | **11.826** |
 
 For every format and overall, precision, recall and specificity were 100%. Both error rates were 0%. Case times include preparation, hashing and detection, including job polling over HTTP. Successful detections also have separate detect_seconds values. Elapsed time including temporary file cleanup was 5.555 s locally with robustness and 11.863 s over HTTP without robustness. Timings depend on the host.
+
+## Integrated-release CI execution — December 12, 2026
+
+The [AC-04 workflow run](https://github.com/LVilleg/ece-30861/actions/runs/49012014078)
+completed successfully on Ubuntu with Python 3.12.16; see [job 150753294392](https://github.com/LVilleg/ece-30861/actions/runs/49012014078/job/150753294392).
+It tested integrated `main` commit `ec0ea04b59b5cf1a0b39fbf0973b73155c533768`. The primary results were:
+
+| Format | Attempts | TP | TN | FP | FN | Errors | Accuracy |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| WAV | 20 | 10 | 10 | 0 | 0 | 0 | 100% |
+| MP3 | 20 | 10 | 10 | 0 | 0 | 0 | 100% |
+| PNG | 20 | 10 | 10 | 0 | 0 | 0 | 100% |
+| JPEG | 20 | 10 | 10 | 0 | 0 | 0 | 100% |
+| MP4 | 20 | 10 | 10 | 0 | 0 | 0 | 100% |
+| **Total** | **100** | **50** | **50** | **0** | **0** | **0** | **100%** |
+
+This CI job calls the local implementation modules in the checked-out source. It is not a
+local HTTP integration run and did not test a production deployment. The same run's separate
+robustness experiment detected 10/50 transformed marked files (20%): MP3 10/10; WAV, PNG,
+JPEG and MP4 each 0/10; zero processing errors. Robustness is supplementary and excluded from
+the primary AC-04 threshold. The raw report is preserved at
+[integrated CI evidence](evidence/2026-12-12-ec0ea04/README.md).
 
 ## Dataset and labeling
 
@@ -81,7 +103,7 @@ python -m uvicorn system_service.api:app --host 127.0.0.1 --port 8000
 python -m testing.detection_benchmark --base-url http://127.0.0.1:8000 --output http.json
 ```
 
-The [OpenAPI contract](../../Version_0.4/system_service/openapi.yaml) permits standalone calls without a session header. The client posts multipart file and payload to /watermark-jobs, polls by UUID until completion, downloads /result and posts each file to /detect. It uses a 30-second HTTP timeout and a 60-second polling deadline. The existing service may retain job results in its database.
+The [OpenAPI contract](../../Version_0.4/system_service/openapi.yaml) permits standalone calls without a session header. The client posts multipart file and payload to `/watermark-jobs`, polls by UUID until completion, downloads `/result` and posts each file to `/detect`. It uses a 30-second HTTP timeout and a 60-second polling deadline. The existing service may retain job results in its database. Local HTTP testing is distinct from a deployed-service test.
 
 ## Separate robustness experiment
 
@@ -100,4 +122,7 @@ A byte-level spot check of the first example per format found the record prefix 
 
 ## Limitations and follow-up
 
-This small, balanced dataset tests intact API round trips. It contains repeated signal families, synthetic audio and only five stock assets. It cannot establish field accuracy, robustness across editors, authenticity, or legal compliance. The local HTTP test does not measure production networking. Extend the evaluation with independently sourced speech, music, camera files, unrelated metadata and more encoders. Compare metadata-preserving and metadata-stripping workflows with transformed clean controls and repeat on the intended deployment.
+This small, balanced dataset tests intact API marking/detection round trips. It contains repeated signal families, synthetic audio and only five stock assets. It cannot establish field accuracy, robustness across editors, authenticity, or legal compliance. The December 12 integrated CI result exercises local implementation modules; the historical HTTP run used an earlier checkout and does not measure production networking. Extend the evaluation with independently sourced speech, music, camera files, unrelated metadata and more encoders. Compare metadata-preserving and metadata-stripping workflows with transformed clean controls and perform separately identified testing on the intended deployment.
+
+See the [final verification evidence register](final-verification-evidence.md) for the complete
+integrated-release result set, preserved artifacts and Phase 6 report-section cross-reference.

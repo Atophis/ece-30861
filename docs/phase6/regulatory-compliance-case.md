@@ -2,8 +2,9 @@
 
 **Course:** ECE 30861 — Software Engineering  
 **System:** AIMark, Version 0.4  
-**Assessment date:** December 9, 2026  
-**Status:** Engineering assessment for the Phase 6 candidate; final release and deployment verification pending.
+**Assessment date:** December 12, 2026
+**Integrated source assessed:** AIMark Version 0.4, `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768).
+**Status:** Engineering assessment of integrated-source CI evidence; production deployment and qualitative acceptance remain unverified.
 
 ## 1. Purpose and compliance claim
 
@@ -62,28 +63,28 @@ The following summarizes the pod's Phase 2 requirements and acceptance criteria.
 
 | Project requirement | Acceptance criterion and evidence | Assessment |
 |---|---|---|
-| REQ-01 — Machine-readable marking of synthetic WAV and MP3 audio | AC-01: watermark applied to supported audio; original criterion includes human-detectable inspection. `MediaTests.test_audio_formats`, `SystemMediaTests.test_all_formats_preserve_playback_and_unicode_payload`; AC-04 WAV/MP3 results. | API marking and detection demonstrated on evaluated inputs. Full manual inspection and provider-output coverage are not established by these results. |
-| REQ-02 — Machine-readable marking of PNG and JPEG images | AC-02: marked output remains displayable and includes a human-detectable mark under the original test criterion. `ImageTests.test_supported_image_formats`, `ImageTests.test_stock_image_roundtrips`, and API media round-trip tests. | API marking and file preservation demonstrated. The API's metadata-only mark does not itself demonstrate the original human-visible criterion. |
-| REQ-03 — Machine-readable marking of MP4 video | AC-03: playable output containing machine- and human-readable marks, with at least 90% detection of marked test videos. `MediaTests.test_video_formats_and_optional_audio`, `MediaTests.test_stock_video_roundtrips` and API media round-trip tests; 10/10 intact marked MP4 cases detected in each benchmark run. | Partial evidence: tested playback and intact detection. Full boundary, human-readable marking and video audio-track requirements have not been established by the benchmark. |
-| REQ-04 — Detect the standardized mark in supported formats | AC-04: at least 90% correct classification on a labeled marked/unmarked dataset covering all five required formats. [Benchmark](detection-benchmark.md), [local results](detection-results.json), [HTTP results](detection-http-results.json). | Passed on the December 5 paired dataset for the evaluated API implementation; not a general AI-content detector or proof of real-world accuracy. |
+| REQ-01 — Machine-readable marking of synthetic WAV and MP3 audio | AC-01: watermark applied to supported audio; original criterion includes human-detectable inspection. Integrated benchmark: 20/20 positives and 4/4 rejection checks passed, 100% machine detection; regression test `MediaTests.test_audio_formats`. | Automated marking validation passed. Full acceptance remains partial because manual human-detectability and provider-output coverage are not established. |
+| REQ-02 — Machine-readable marking of PNG and JPEG images | AC-02: marked output remains displayable and includes a human-detectable mark under the original test criterion. Integrated benchmark: 21/21 positives and 4/4 rejection checks passed; includes 1024×1024 PNG. | Automated decoding and decoded-content preservation passed. Full acceptance remains partial; metadata-only marks do not demonstrate the original human-visible condition. |
+| REQ-03 — Machine-readable marking of MP4 video | AC-03: playable output containing machine- and human-readable marks, with at least 90% detection of marked test videos. Integrated benchmark: 17/17 positives and 2/2 rejection cases passed; individual boundary cases passed. | Automated validation passed. Full acceptance remains partial: human-readable mark and separate video audio-track watermarking are unverified; combined 30-second 4K60 was not tested. |
+| REQ-04 — Detect the standardized mark in supported formats | AC-04: at least 90% correct classification on a labeled marked/unmarked dataset covering all five required formats. Integrated [benchmark](detection-benchmark.md) and preserved [CI report](evidence/2026-12-12-ec0ea04/ac04-benchmark-results/detection-results.json). | **Pass (scoped):** 100/100 correct (50 TP, 50 TN) on the December 12 integrated-source dataset; not a general AI-content detector or proof of real-world accuracy. |
 
 ### Regulatory quality assessment
 
 | Regulatory aspect | Evidence | Remaining gap / assessment |
 |---|---|---|
-| Machine-readable marking | Format-specific metadata and API mark/recover tests. | Demonstrated for the tested five formats, not all potential AI outputs. |
-| Detectability | AC-04, 100/100 correct locally and 100/100 via local HTTP. | Demonstrated for intact AIMark-generated marks only. |
-| Effectiveness | Correct marking and detection on controlled media; playback checks. | Partial: no evidence that all outputs of a real generative system are consistently marked before release. |
+| Machine-readable marking | December 12 integrated AC-01–03 benchmark: 58/58 positive cases passed; 10/10 corrupt-media and invalid-payload rejection cases passed. | Demonstrated for controlled cases across five formats, not all potential AI outputs. Benchmark invokes local implementation modules in CI, not a deployed provider pipeline. |
+| Detectability | December 12 integrated AC-04: 100/100 intact cases classified correctly; 50 TP, 50 TN, zero errors. | Demonstrated for intact AIMark-generated marks on the evaluated dataset only. |
+| Effectiveness | Correct marking and detection on controlled media; independent media decoding and preservation checks. Individual 1024×1024 image and video boundary cases passed. | Partial: no evidence that all outputs of a real generative system are consistently marked before release. Human-detectability/readability remains unverified. |
 | Interoperability | Shared pod OpenAPI contract, HTTP client/server and cross-team testing infrastructure. | Partial: API compatibility does not imply that independent detectors recognize the same embedded marks. No universal watermark format or full standards conformance is established. |
-| Robustness | Separate transformation experiment: only 10/50 marked files remained detectable. | Significant gap: the tested marking method often loses marks during ordinary transformations. No sufficient technical-feasibility or state-of-the-art justification for accepting this gap has been established. |
-| Reliability | Repeatable benchmark recipes, negative-path tests, session isolation and 86 passing local regression tests. | Partial: small dataset, no representative field error estimates, no production-scale or long-term reliability evidence. |
+| Robustness | Integrated December 12 transformation experiment: only 10/50 marked files remained detectable (20%); 40/50 were not detected, with zero processing errors. | Significant gap: the tested marking method often loses marks during the tested transformations. No sufficient technical-feasibility or state-of-the-art justification for accepting this gap has been established. |
+| Reliability | Integrated regression evidence: 92 unit/integration and 21 legacy tests passed; coverage was 80.38% combined, 82.40% statement and 72.59% branch. Six marking benchmark unit tests passed. | Partial: small dataset, no representative field error estimates, no production-scale or long-term reliability evidence. Test suites overlap and do not represent unique counts when summed. |
 | Accurate provenance | Versioned marker and payload recovery. | A recognized record is not authenticated proof of AI generation. The benchmark does not test forged marks or independently establish authorship. |
 
 ## 5. Verification evidence
 
 ### 5.1 AC-04 detection benchmark
 
-On December 5, 2026, the benchmark evaluated 50 distinct original files and their 50 marked counterparts: ten original/marked pairs per format. Forty-five originals were generated synthetically and five were public-domain stock assets. Labels were assigned by provenance and planned embedding, independently of detector output. Processing errors remain in the accuracy denominator.
+On December 12, 2026, the integrated-source benchmark evaluated 50 distinct original files and their 50 marked counterparts: ten original/marked pairs per format. Forty-five originals were generated synthetically and five were public-domain stock assets. Labels were assigned by provenance and planned embedding, independently of detector output. Processing errors remain in the accuracy denominator. This CI benchmark executes implementation modules from the tested checkout; it did not test a production deployment.
 
 | Format | TP | TN | FP | FN | Errors | Accuracy per run |
 |---|---:|---:|---:|---:|---:|---:|
@@ -94,13 +95,13 @@ On December 5, 2026, the benchmark evaluated 50 distinct original files and thei
 | MP4 | 10 | 10 | 0 | 0 | 0 | 100% |
 | **Total** | **50** | **50** | **0** | **0** | **0** | **100%** |
 
-Both the in-process and local HTTP runs produced the same classification counts on the same paired dataset. They are separate interface evaluations, not 200 independent media observations. The HTTP server was a temporary local instance, not the AWS production deployment. The recorded benchmark commit was `5723ecaa623541fb26ab6d9fe3b0538deb7a5f6f`, based on restructure commit `1c9f42c5f86b43cbfd334d6055cd200b1bd3994b`.
+The December 12 integrated-source CI run is a local implementation-module benchmark, not an HTTP or production-deployment test. Earlier December 5 historical evidence recorded separate in-process and local HTTP runs on the same paired dataset and commit `5723ecaa623541fb26ab6d9fe3b0538deb7a5f6f`, based on `restructure` commit `1c9f42c5f86b43cbfd334d6055cd200b1bd3994b`; those runs are not 200 independent media observations.
 
 Accuracy = (TP + TN) / total attempted classifications = 100 / 100 = 100%, exceeding the project threshold of 90%. This is evidence of detection under the stated conditions, not an EU statutory safe harbor or a population-level estimate.
 
 ### 5.2 Robustness experiment
 
-A separate experiment applied one transformation to each of the 50 marked files. Only 10 remained detectable (20% survival); 40 were missed. No processing errors were reported. This experiment tests mark survival rather than the primary marked/unmarked accuracy criterion. The benchmark documentation identifies resizing, re-encoding and audio transcoding as examples of the tested transformations. It attributes the observed misses to metadata loss, supported by a limited byte-level spot check.
+A separate experiment applied one transformation to each of the 50 marked files. Only 10 remained detectable (20% survival); 40 were missed. No processing errors were reported. The integrated December 12 experiment tests mark survival rather than the primary marked/unmarked accuracy criterion. PNG half-size resizing, JPEG quality-55 re-encoding, WAV mono 16 kHz PCM conversion, MP3 64 kbps conversion and MP4 H.264 CRF 30 re-encoding were tested. It attributes the observed misses to metadata loss, supported by a limited byte-level spot check.
 
 This result is material to Article 50(2). It does not invalidate the recorded AC-04 pass on intact files, but prevents extrapolating that pass to typical editing, distribution and recompression workflows. The test contains no transformed negative controls and does not establish resistance to deliberate removal or forgery.
 
@@ -108,31 +109,35 @@ See [benchmark methodology and limitations](detection-benchmark.md) and [local J
 
 ### 5.3 Automated validation and quality controls
 
-The December 9 local run of `python -m unittest discover -v` in Version 0.4 completed **86 tests successfully** on Windows/Python 3.13, including legacy media tests, HTTP API tests, cross-team tester tests, input validation, payload recovery, session isolation, and all seven benchmark unit tests. The run emitted deprecation and resource warnings; these did not fail the suite and should be tracked separately.
+The December 12 integrated CI regression job completed **92 unit and integration tests** and **21 legacy regression tests**, with no failures or skips. Coverage was 80.38% combined, 82.40% statement and 72.59% branch, using the workflow's reporting exclusions. The CI also passed all six marking benchmark unit tests and all seven AC-04 detection benchmark unit tests. These are source-level checks on the runner; no production deployment was exercised.
 
-The Phase 6 CI upgrade runs automated regression checks, the local AC-04 benchmark, separate robustness evaluation, coverage reporting, Ruff static checks and pip-audit. The contributor reported a green GitHub Actions run and collected its artifacts on December 9. The workflow pull request was submitted; its merge status and exact CI run SHA were not verified for this assessment. Do not infer absence of every security vulnerability from a passing dependency audit.
+The integrated static-analysis job ran the configured Ruff command successfully and pip-audit reported no known vulnerabilities in the scanned Python dependency set. These checks do not comprehensively evaluate binary codecs, unknown vulnerabilities or infrastructure and do not establish that the system is vulnerability-free.
 
 Evidence locations:
 
-- [Detection benchmark script](../../Version_0.4/testing/detection_benchmark.py) and [unit tests](../../Version_0.4/testing/test_detection_benchmark.py).
+- [Marking benchmark source](../../Version_0.4/testing/marking_benchmark.py), [unit tests](../../Version_0.4/testing/test_marking_benchmark.py), and [integrated report](evidence/2026-12-12-ec0ea04/ac01-ac03-benchmark-results/marking-results.json).
+- [Detection benchmark source](../../Version_0.4/testing/detection_benchmark.py), [unit tests](../../Version_0.4/testing/test_detection_benchmark.py), and [integrated report](evidence/2026-12-12-ec0ea04/ac04-benchmark-results/detection-results.json).
 - [System media tests](../../Version_0.4/testing/test_system_media.py) and [system HTTP tests](../../Version_0.4/testing/test_system_service.py).
 - [System OpenAPI contract](../../Version_0.4/system_service/openapi.yaml).
-- [Python automated tests workflow](../../.github/workflows/python-tests.yml) — updated workflow is subject to integration into the final release branch.
-- GitHub Actions run URL: https://github.com/LVilleg/ece-30861/actions/runs/48289352278 
-- CI upgrade pull request URL: https://github.com/LVilleg/ece-30861/pull/8
-- Final release tag or SHA and deployment test report: **pending release verification**.
+- Integrated marking workflow: [run 49012014128](https://github.com/LVilleg/ece-30861/actions/runs/49012014128), [job 150753295601](https://github.com/LVilleg/ece-30861/actions/runs/49012014128/job/150753295601).
+- Integrated regression/AC-04/static workflow: [run 49012014078](https://github.com/LVilleg/ece-30861/actions/runs/49012014078); jobs: [AC-04](https://github.com/LVilleg/ece-30861/actions/runs/49012014078/job/150753294392), [regression](https://github.com/LVilleg/ece-30861/actions/runs/49012014078/job/150753294615), [static analysis](https://github.com/LVilleg/ece-30861/actions/runs/49012014078/job/150753294732).
+- [Preserved integrated CI artifacts and provenance](evidence/2026-12-12-ec0ea04/README.md).
+- Production release identity and deployed test report: **unverified**.
 
 ### 5.4 Reproduction
 
-From `Version_0.4`, using Python 3.12 and the dependencies in `requirements.txt`:
+From `Version_0.4`, using Python 3.12 and the dependencies in `requirements.txt`, reproduce the local implementation-module checks with:
 
 ```bash
 python -m pip install -r requirements.txt
 python -m unittest discover -v
+python -m unittest testing.test_marking_benchmark -v
+python -m testing.marking_benchmark --output marking-results.json
+python -m unittest testing.test_detection_benchmark -v
 python -m testing.detection_benchmark --robustness --output local.json
 ```
 
-The documented benchmark returns a nonzero exit status when AC-04 fails. For a local HTTP run or an authorized deployed target, follow [the benchmark's HTTP reproduction instructions](detection-benchmark.md). Do not overwrite the historical evidence reports with new results without recording the tested revision and date.
+The marking command runs the automated AC-01–03 module benchmark; it is not manual human inspection. The AC-04 benchmark returns a nonzero exit status when its threshold fails. For separate local HTTP or authorized deployed-target execution, follow [the detection benchmark instructions](detection-benchmark.md). Do not overwrite historical reports; record tested revision, execution date and whether the target was local or deployed.
 
 ## 6. Residual gaps and recommended release actions
 
@@ -153,11 +158,11 @@ Additional security risks affecting the dependability of the service, including 
 
 ## 7. Release and compliance conclusion
 
-AIMark Version 0.4 provides a working prototype that supports Article 50(2)'s marking and detection objective for the five project media formats. The controlled benchmark closed the previously documented AC-04 evidence gap by exceeding the project threshold on intact marked and unmarked examples. The regression suite and CI pipeline add repeatable engineering evidence.
+AIMark Version 0.4 provides a working prototype that supports Article 50(2)'s marking and detection objective for the five project media formats. Integrated-source CI demonstrated AC-01–03 automated marking checks and AC-04 accuracy above the project's threshold on intact examples. The regression suite and CI pipeline add repeatable engineering evidence.
 
 The strongest outstanding limitation is the 20% mark survival observed after media transformations. Together with incomplete provenance authentication, cross-detector interoperability, representative field testing and provider integration, this limits the strength of the compliance claim. No formal legal compliance conclusion is justified on the current evidence.
 
-For Phase 6, the appropriate disposition is **partial regulatory alignment demonstrated; full Article 50(2) compliance not established**. Record the final release evidence and disclose remaining deviations rather than claiming that a successful accuracy benchmark alone satisfies all regulatory obligations.
+For Phase 6, the appropriate disposition remains **partial regulatory alignment demonstrated; full Article 50(2) compliance not established**. The project thresholds are engineering criteria, not statutory thresholds. Preserve the remaining gaps in transformation robustness, dataset representativeness, authenticated provenance, provider-pipeline integration, interoperability, production identity and qualitative acceptance; do not claim that a passing benchmark establishes full compliance.
 
 ## 8. Regulatory references
 
@@ -169,4 +174,4 @@ All external references were consulted on December 9, 2026.
 - **[R4]** European Commission, [Guidelines on transparency obligations for providers and deployers of certain AI systems](https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-transparency-obligations), overview updated December 1, 2026.
 - **[R5]** European Commission, AI Act Service Desk, [Frequently Asked Questions](https://ai-act-service-desk.ec.europa.eu/en/faq), including the Article 50(2) transitional deadline.
 
-Project sources: pod Phase 2 specification (REQ-01–04 and AC-01–04), Phase 5 submission (Sections 4, 6 and 7), the committed Phase 6 benchmark documentation and reports, December 9 regression output, and the contributor's CI completion confirmation. The repository could not be independently re-fetched during drafting; update this assessment if the final integrated implementation differs from the evaluated version.
+Project sources: pod Phase 2 specification (REQ-01–04 and AC-01–04), Phase 5 submission (Sections 4, 6 and 7), the historical December 9 regression record, and the December 12 integrated-release workflow logs and preserved artifacts for commit `ec0ea04b59b5cf1a0b39fbf0973b73155c533768`. The integrated CI evidence was independently inspected; production deployment behavior was not verified. See the [final verification evidence register](final-verification-evidence.md).

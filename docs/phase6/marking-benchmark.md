@@ -1,7 +1,6 @@
 # Phase 6 — AC-01 to AC-03 marking benchmark
 
-Candidate test implementation. No final-release results are asserted by this document.
-The benchmark covers the metadata-based Version 0.4 API, not the legacy browser codec.
+**Integrated-source result (December 12, 2026):** all automated checks passed on AIMark Version 0.4 `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768). The benchmark covers the metadata-based Version 0.4 implementation, not the legacy browser codec. Automated results do not replace manual human-mark inspection.
 It complements the existing AC-04 detection benchmark and the required pod tester.
 
 ## Setup and execution
@@ -55,23 +54,58 @@ original numerical detection component is >=90%. The combined automated gate als
 all supplemental positive and negative checks to pass; this is stricter than AC-03's detection
 threshold. Reports preserve all individual outcomes and the numerical rate separately.
 
+## Integrated-release execution — December 12, 2026
+
+GitHub Actions ran the benchmark on Ubuntu with Python 3.12.16 against the integrated `main`
+commit `ec0ea04b59b5cf1a0b39fbf0973b73155c533768`. The [workflow run](https://github.com/LVilleg/ece-30861/actions/runs/49012014128)
+and [benchmark job](https://github.com/LVilleg/ece-30861/actions/runs/49012014128/job/150753295601)
+completed successfully. These checks use the implementation modules from that checkout inside
+CI. They are neither a local HTTP integration run nor a test of the deployed production service.
+
+| Criterion | Positive cases passed | Rejection cases passed | Detection rate | Automated status | Original full acceptance |
+|---|---:|---:|---:|---|---|
+| AC-01 — Audio | 20/20 | 4/4 | 100% | PASS | Partial; manual human-detectability not evaluated |
+| AC-02 — Image | 21/21 | 4/4 | 100% | PASS | Partial; human-visible inspection not evaluated |
+| AC-03 — Video | 17/17 | 2/2 | 100% | PASS | Partial; human-readable mark not evaluated |
+| **Total** | **58/58** | **10/10** | **100%** | **PASS** | **AC-01–03 remain partial** |
+
+All six `testing.test_marking_benchmark` unit tests passed. Positive checks include mark
+insertion, payload recovery, machine detection, media decoding and preservation of decoded
+content. Rejection cases included five corrupted-media and five invalid-payload cases.
+
+The following individual boundary cases passed:
+
+- 1024×1024 PNG.
+- Exactly 30-second MP4; MP4 shorter than 0.5 seconds; 144p MP4; 4K MP4; 60 fps MP4.
+- Short 4K video at 60 fps and MP4 video containing audio.
+
+The combined 30-second 4K 60 fps stress case was not tested. Passing decoded-content
+preservation for the video-with-audio case does not establish a separate watermark on the
+audio track. The CI benchmark did not perform manual human-detectability inspection.
+
+The raw `ac01-ac03-benchmark-results` artifact, including JSON and console log, is preserved
+with its run and commit metadata in [integrated CI evidence](evidence/2026-12-12-ec0ea04/README.md).
+See the [final verification evidence register](final-verification-evidence.md) for the complete
+release evidence and report-section cross-reference.
+
 ## Human-mark inspection and known gaps
 
 The original acceptance criteria require manual human-detectability inspection (AC-01),
 a human-detectable image mark (AC-02), and a human-readable video mark (AC-03). The API stores
 metadata marks without changing decoded content. A machine-detectable metadata record does not
-establish an audible/visible mark. Record the intended workflow and inspect exported samples
-with ordinary viewers/players, or document an approved specification change. Do not label
-these criteria as fully passed on automated evidence alone. Decoded video audio preservation
-also does not establish separate audio-track marking. The original final shared specification
-should be consulted for any additional boundaries and inspection conditions.
+establish an audible/visible mark. The December 12 run did not perform manual inspection.
+Record any later inspection with its method, samples and observer; do not label the original
+human-facing conditions passed on automated evidence alone. Decoded video audio preservation
+also does not establish separate audio-track marking. The combined 30-second 4K60 stress case
+remains untested.
 
 ## Evidence for Q4.2
 
-The JSON report includes per-criterion/format counts, individual checks, input/output hashes,
-error details, environment, UTC start time, and benchmark Git SHA. Use the CI artifact
-`ac01-ac03-benchmark-results`, which includes JSON and console log. The workflow uses the
-local API implementation modules; use `--base-url` for separate deployed-service evidence.
-Record final release, run URL/date, observed counts and manual inspection results separately.
-The process returns nonzero if an automated check fails. A passing automated gate is not
-full acceptance: the report keeps each criterion partial pending manual evaluation.
+The JSON report includes per-criterion/format counts, stable individual test IDs, input/output
+hashes, error details, environment, UTC start time, and benchmark Git SHA. The preserved CI
+artifact `ac01-ac03-benchmark-results` includes JSON and console log. The December 12 workflow
+uses local API implementation modules; `--base-url` is a separate HTTP mode and was not used
+for this integrated CI evidence. Such a run against a service you control would still need
+its own deployment identity to establish what was tested. The process returns nonzero if an
+automated check fails. The report records automated PASS and full acceptance PARTIAL pending
+manual evaluation for each criterion.

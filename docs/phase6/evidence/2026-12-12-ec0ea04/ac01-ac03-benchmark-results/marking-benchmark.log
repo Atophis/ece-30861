@@ -1,0 +1,4 @@
+AC-01: 20/20 positive checks; 100.0% detection; 4/4 rejection checks; automated=PASS; full acceptance=partial (manual pending)
+AC-02: 21/21 positive checks; 100.0% detection; 4/4 rejection checks; automated=PASS; full acceptance=partial (manual pending)
+AC-03: 17/17 positive checks; 100.0% detection; 2/2 rejection checks; automated=PASS; full acceptance=partial (manual pending)
+Report: ci-artifacts/marking-results.json; elapsed 5.14s
