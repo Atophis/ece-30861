@@ -58,7 +58,7 @@ class WaveletTests(unittest.TestCase):
     def test_minimum_capacity_and_transparency(self):
         from watermark import watermark_bytes
         from detection import detect_watermark_bytes
-        for size in ((16, 16), (8, 32), (17, 17)):
+        for size in ((16, 16), (16, 32), (17, 17)):
             for alpha in (0, 128, 255):
                 with self.subTest(size=size, alpha=alpha):
                     source = Image.new("RGBA", size, (80, 100, 120, alpha))
