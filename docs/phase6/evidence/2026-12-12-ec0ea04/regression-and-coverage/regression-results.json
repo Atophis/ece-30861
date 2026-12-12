@@ -1,0 +1,12 @@
+{
+  "mode": "full",
+  "completed_at_utc": "2026-12-12T18:47:05.761122+00:00",
+  "project_directory": "/home/runner/work/ece-30861/ece-30861/Version_0.4",
+  "successful": true,
+  "tests_run": 21,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "elapsed_seconds": 5.419,
+  "failure_details": []
+}
