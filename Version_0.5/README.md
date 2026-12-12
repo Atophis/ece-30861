@@ -1,4 +1,4 @@
-# AI Media Watermarking Service — Version 0.4
+# AI Media Watermarking Service — Version 0.5
 
 ## Test AIMArk and the companion service
 
@@ -8,13 +8,340 @@ The original `text-v1` suite remains the default. Select
 survey and audio interface. Reports retain the profile and any failed cases.
 See [companion commands and live results](docs/companion-verification/README.md)
 for Windows and Unix examples, contract differences, and deployment settings.
-The source changes have not been deployed to AWS.
+Deployment state is independent of this checkout; inspect the public tester schema before selecting a profile.
 
 The `text-v1` profile runs seventeen cases and `companion-survey-v1` runs
 fifteen. Both include five shared upload and download checks. See
 [PC startup commands](docs/companion-verification/PC-STARTUP.md)
 for PowerShell and Unix setup, foreground startup, and commands for both hosted
 systems. Launcher scripts are available in `scripts/`.
+
+## Test the hosted services from any terminal
+
+These commands contact the public deployments. The selected tester generates its fixtures and runs on its server; the calling laptop needs no Git, backend source, Python client, or local server. Windows examples use PowerShell 5.1/7 and `curl.exe`; Unix examples use Bash, curl, and ordinary shell utilities. Use a new empty working folder for each run because the examples write JSON and header files there. Paste a complete setup block, including its assignments, before using the shared run/report commands.
+
+| Workflow | Tester that executes the suite | Target system | Setup profile |
+| --- | --- | --- | --- |
+| AIMArk standalone API self-test | `http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester` | `http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system` | `text-v1` |
+| AIMArk tests the companion | Same AIMArk tester | `https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system` | `companion-survey-v1` |
+| Companion tests AIMArk | The companion team's **confirmed tester API base** | AIMArk's public `/system` base above | Omitted unless their contract defines one |
+
+The companion's `/system` address is its system under test, not a confirmed remote runner. Obtain the actual tester address and confirm its `POST /test/setup`, `POST /test/run`, and `GET /test/report` interface before using the reverse example. Do not guess a `/tester` URL or substitute AIMArk's own tester. If their runner has a different interface, use their documented commands with AIMArk's `/system` as the target.
+
+Tester setup sends `target_url` and receives a new ID. System setup instead receives a caller-owned `session_id` and `setup:{}`; it does not launch a suite. There is no `/system/test/run`. Keep each ID with the tester and target that created it.
+
+### Check the deployed API before selecting a profile
+
+Deployment state is separate from this checkout. Inspect the public setup schema and confirm that it advertises the requested profile. These read-only commands do not start a test:
+
+```powershell
+$Live = Invoke-RestMethod -TimeoutSec 30 -Uri 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester/openapi.json'
+$Live.info.version
+$Live.paths.'/test/setup'.post.requestBody.content.'application/json'.schema.properties.profile.enum
+Invoke-RestMethod -TimeoutSec 30 -Uri 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system/health'
+```
+
+```bash
+curl --fail --silent --show-error --max-time 30 --output live-tester-schema.json 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester/openapi.json'
+cat live-tester-schema.json
+curl --fail --silent --show-error --max-time 30 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system/health'
+```
+
+Select `companion-survey-v1` explicitly for the companion's survey/audio protocol. It does not establish conformance to the optional-text contract. Keep `text-v1` for AIMArk's own optional-text API. Do not silently switch profiles after failures or infer the deployed case count from this README; use the returned report.
+
+In this checkout, the code defines 17 `text-v1` cases and 15 `companion-survey-v1` cases; the descriptive `/test/run` summary in `tester.openapi.yaml` still says fifteen. This documentation update leaves that specification unchanged. The commands use the actual report rather than assuming a case count.
+
+### PowerShell: choose one setup, then run and retrieve its report
+
+**AIMArk standalone API self-test — setup:**
+
+```powershell
+$Tester = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester'
+$Target = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system'
+$ExpectedProfile = 'text-v1'
+$SessionId = $null
+$SetupHttp = $null
+$SetupHttp = Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 30 -ErrorAction Stop -Uri 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester/test/setup' -ContentType 'application/json' -Body '{"target_url":"http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system","profile":"text-v1"}'
+```
+
+**AIMArk tests the companion — setup:** This uses the corrected literal URL and JSON, so the setup request itself has no dependency on previously initialized URL variables.
+
+```powershell
+$Tester = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester'
+$Target = 'https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system'
+$ExpectedProfile = 'companion-survey-v1'
+$SessionId = $null
+$SetupHttp = $null
+$SetupHttp = Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 30 -ErrorAction Stop -Uri 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester/test/setup' -ContentType 'application/json' -Body '{"target_url":"https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system","profile":"companion-survey-v1"}'
+```
+
+**Companion tests AIMArk — conditional setup:** Enter their actual confirmed tester base without a `/test/setup` suffix. This assumes their tester implements the shared lifecycle; no AIMArk-specific profile field is sent.
+
+```powershell
+$Tester = (Read-Host 'Confirmed COMPANION TESTER API base URL').Trim().TrimEnd('/')
+$TesterUri = $null
+if (-not [Uri]::TryCreate($Tester,[UriKind]::Absolute,[ref]$TesterUri) -or $TesterUri.Scheme -notin @('http','https') -or -not $TesterUri.Host -or $TesterUri.UserInfo -or $TesterUri.Query -or $TesterUri.Fragment) { throw 'Supply the confirmed HTTP(S) tester base.' }
+$KnownSystem = $TesterUri.Scheme -eq 'https' -and $TesterUri.Host -ieq 'watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com' -and $TesterUri.Port -eq 443 -and $TesterUri.AbsolutePath.TrimEnd('/') -ceq '/system'
+$OwnTester = $TesterUri.Scheme -eq 'http' -and $TesterUri.Host -ieq 'aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com' -and $TesterUri.Port -eq 80 -and $TesterUri.AbsolutePath.TrimEnd('/') -ceq '/tester'
+if ($KnownSystem -or $OwnTester) { throw 'Do not use the companion system or AIMArk tester as the companion runner.' }
+$Target = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system'
+$ExpectedProfile = $null
+$SessionId = $null
+$SetupHttp = $null
+$SetupHttp = Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 30 -ErrorAction Stop -Uri "$Tester/test/setup" -ContentType 'application/json' -Body '{"target_url":"http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system"}'
+```
+
+**Shared run/report commands:** Execute this once after exactly one successful setup above. Setup must return **201**. The run body contains only its returned ID. Results print to the terminal and are saved in `report.json`.
+
+```powershell
+if (Test-Path -LiteralPath run-post-attempted.txt) { throw 'Use GET-only recovery in this folder, or a new empty folder for a new suite.' }
+if ($null -eq $SetupHttp -or $SetupHttp.StatusCode -ne 201) { throw 'Setup must succeed with HTTP 201 before run.' }
+$SetupHttp.Content | Set-Content -LiteralPath setup-response.json -Encoding UTF8
+$SessionId = ($SetupHttp.Content | ConvertFrom-Json).session_id
+if ([string]::IsNullOrWhiteSpace($SessionId)) { throw 'Setup returned no session ID.' }
+@{tester_url=$Tester;target_url=$Target;profile=$ExpectedProfile;session_id=$SessionId} | ConvertTo-Json | Set-Content -LiteralPath session-context.json -Encoding UTF8
+Write-Host "Keep this session ID: $SessionId"
+# This marker prevents accidentally repeating the POST in the same folder.
+New-Item -ItemType File -Path run-post-attempted.txt -ErrorAction Stop | Out-Null
+try {
+    $Run = Invoke-RestMethod -Method Post -TimeoutSec 180 -ErrorAction Stop -Uri "$Tester/test/run" -ContentType 'application/json' -Body (@{session_id=$SessionId} | ConvertTo-Json -Compress)
+    $Run | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath run-response.json -Encoding UTF8
+} catch {
+    $Status = 0
+    if ($_.Exception.Response) { $Status = [int]$_.Exception.Response.StatusCode }
+    $_.ToString() | Set-Content -LiteralPath run-error.txt -Encoding UTF8
+    if ($Status -ne 0 -and $Status -ne 409 -and $Status -lt 500) { throw }
+    Write-Warning "Run response unavailable (HTTP $Status); retrieving the SAME report without another POST."
+}
+```
+
+The following **GET-only** block completes report retrieval and is also the recovery command after a lost run response. It bounds each request by the remaining 180-second polling budget.
+
+```powershell
+$Deadline = [DateTime]::UtcNow.AddSeconds(180)
+do {
+    $Remaining = [int][Math]::Ceiling(($Deadline - [DateTime]::UtcNow).TotalSeconds)
+    if ($Remaining -le 0) { throw 'Report still unavailable. Keep the ID and retrieve later; do not repeat run.' }
+    try {
+        $ReportHttp = Invoke-WebRequest -UseBasicParsing -TimeoutSec ([Math]::Min(20,$Remaining)) -ErrorAction Stop -Uri "$Tester/test/report?session_id=$([Uri]::EscapeDataString($SessionId))"
+    } catch {
+        $Status = 0
+        if ($_.Exception.Response) { $Status = [int]$_.Exception.Response.StatusCode }
+        if ($Status -ne 0 -and $Status -ne 409 -and $Status -lt 500) { throw }
+        Start-Sleep -Seconds 1
+        continue
+    }
+    if ($ReportHttp.StatusCode -ne 200) { throw 'Expected a finalized HTTP 200 report.' }
+    $Report = $ReportHttp.Content | ConvertFrom-Json
+    break
+} while ($true)
+$Json = $Report | ConvertTo-Json -Depth 30
+$Json
+$Json | Set-Content -LiteralPath report.json -Encoding UTF8
+if ($Report.session_id -cne $SessionId -or $Report.target_url -cne $Target) { throw 'Report session or target mismatch.' }
+if ($ExpectedProfile -and $Report.profile -cne $ExpectedProfile) { throw 'Report did not confirm the requested profile.' }
+if ($null -eq $Report.results -or @($Report.results).Count -eq 0) { throw 'Report contains no cases.' }
+$Cases = @($Report.results)
+if (@($Cases | Where-Object {[string]::IsNullOrWhiteSpace([string]$_.test_id)}).Count -gt 0 -or @($Cases.test_id | Select-Object -Unique).Count -ne $Cases.Count) { throw 'Report has missing or duplicate test IDs.' }
+$Report.results | Format-Table test_id,outcome,message -Wrap
+if (@($Report.results | Where-Object {$_.outcome -cne 'pass'}).Count -gt 0) { Write-Warning 'Suite completed with nonpassing cases; preserve report.json.' }
+```
+
+To recover in a new terminal, enter the same output folder, restore these variables, and run only the GET-only block above:
+
+```powershell
+$Saved = Get-Content -LiteralPath session-context.json -Raw -Encoding UTF8 | ConvertFrom-Json
+$Tester = $Saved.tester_url
+$Target = $Saved.target_url
+$ExpectedProfile = $Saved.profile
+$SessionId = $Saved.session_id
+```
+
+### Bash: choose one setup, then run and retrieve its report
+
+These examples use curl without Python or jq. Copy the fresh returned ID manually and inspect the final JSON, or let your agent parse that JSON. Never substitute a historical example ID. Run each workflow in a new empty folder.
+
+**AIMArk standalone API self-test — setup:**
+
+```bash
+TESTER='http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester'
+TARGET='http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system'
+EXPECTED_PROFILE='text-v1'
+STATUS=$(curl --silent --show-error --max-time 30 -H 'Content-Type: application/json' --data '{"target_url":"http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system","profile":"text-v1"}' -D setup.headers -o setup-response.json -w '%{http_code}' "$TESTER/test/setup")
+printf 'Setup HTTP %s\n' "$STATUS"
+cat setup-response.json
+```
+
+**AIMArk tests the companion — setup:**
+
+```bash
+TESTER='http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester'
+TARGET='https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system'
+EXPECTED_PROFILE='companion-survey-v1'
+STATUS=$(curl --silent --show-error --max-time 30 -H 'Content-Type: application/json' --data '{"target_url":"https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system","profile":"companion-survey-v1"}' -D setup.headers -o setup-response.json -w '%{http_code}' "$TESTER/test/setup")
+printf 'Setup HTTP %s\n' "$STATUS"
+cat setup-response.json
+```
+
+**Companion tests AIMArk — conditional setup:** The other team must confirm this runner address and lifecycle. Enter neither their known `/system` address nor AIMArk's tester.
+
+```bash
+IFS= read -r -p 'Confirmed COMPANION TESTER API base URL: ' TESTER
+while [[ $TESTER == */ ]]; do TESTER=${TESTER%/}; done
+TARGET='http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system'
+EXPECTED_PROFILE=''
+STATUS=000
+CHECK_BASE=$(printf '%s' "$TESTER" | tr '[:upper:]' '[:lower:]')
+URL_PATTERN='^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$'
+OWN_PATTERN='^http://aimark-env\.eba-vhpawqa3\.us-east-2\.elasticbeanstalk\.com(:80)?/tester$'
+SYSTEM_PATTERN='^https://watermarking-photos\.yawvjzrj1m7q6\.us-east-2\.cs\.amazonlightsail\.com(:443)?/system$'
+if [[ ! $TESTER =~ $URL_PATTERN ]] || [[ $CHECK_BASE =~ $OWN_PATTERN ]] || [[ $CHECK_BASE =~ $SYSTEM_PATTERN ]]; then
+    printf 'STOP: obtain the actual companion tester base.\n' >&2
+else
+    STATUS=$(curl --silent --show-error --max-time 30 -H 'Content-Type: application/json' --data '{"target_url":"http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system"}' -D setup.headers -o setup-response.json -w '%{http_code}' "$TESTER/test/setup")
+    printf 'Setup HTTP %s\n' "$STATUS"
+    cat setup-response.json
+fi
+```
+
+**Shared run/report block:** Paste only after setup **201**. The block saves the issuing tester, selected target/profile, and new ID before sending one run POST. It prints and saves the stored JSON. A subshell keeps an error from closing your terminal.
+
+```bash
+(
+  [[ ${STATUS:-000} == 201 ]] || { printf 'Setup must return 201; no run sent.\n' >&2; exit 2; }
+  [[ ! -e run-post-attempted.txt ]] || { printf 'Use report GET only in this folder.\n' >&2; exit 2; }
+  IFS= read -r -p 'Copy only session_id from the setup response: ' SID
+  [[ $SID =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$ ]] || { printf 'Copy the exact simple returned ID.\n' >&2; exit 2; }
+  printf '%s\n' "$TESTER" > tester-base.txt
+  printf '%s\n' "$TARGET" > target-base.txt
+  printf '%s\n' "$EXPECTED_PROFILE" > selected-profile.txt
+  printf '%s\n' "$SID" > session-id.txt
+  printf '{"session_id":"%s"}\n' "$SID" > run-request.json
+  printf 'attempted\n' > run-post-attempted.txt
+  if RUN_STATUS=$(curl --silent --show-error --max-time 180 -H 'Content-Type: application/json' --data-binary @run-request.json -D run.headers -o run-response.json -w '%{http_code}' "$TESTER/test/run"); then
+    printf 'Run HTTP %s\n' "$RUN_STATUS"
+    case "$RUN_STATUS" in 200|409|5??) ;; *) cat run-response.json; exit 2 ;; esac
+  else
+    printf 'Run response lost; GET the same report, do not repeat POST.\n' >&2
+  fi
+  END_SECONDS=$((SECONDS + 180))
+  REPORT_STATUS=000
+  while (( SECONDS < END_SECONDS )); do
+    LEFT=$((END_SECONDS - SECONDS))
+    (( LEFT > 0 )) || break
+    LIMIT=$LEFT
+    if (( LIMIT > 20 )); then LIMIT=20; fi
+    if REPORT_STATUS=$(curl --silent --show-error --max-time "$LIMIT" --get --data-urlencode "session_id=$SID" -D report.headers -o report.json -w '%{http_code}' "$TESTER/test/report"); then
+      case "$REPORT_STATUS" in
+        200) break ;;
+        409|5??) ;;
+        *) cat report.json; exit 2 ;;
+      esac
+    else
+      REPORT_STATUS=000
+    fi
+    sleep 1
+  done
+  [[ $REPORT_STATUS == 200 ]] || { printf 'Keep the ID and GET later; do not repeat run.\n' >&2; exit 2; }
+  cat report.json
+  printf '\nExpected tester: %s\nTarget: %s\nProfile, if selected: %s\nSession: %s\n' "$TESTER" "$TARGET" "$EXPECTED_PROFILE" "$SID"
+)
+```
+
+Without a JSON parser, the reader must verify that report HTTP 200 contains the expected `session_id`, exact `target_url`, requested profile, a nonempty results array with unique test IDs, and all outcomes `pass`. A `fail`, `error`, or `skip` means it is not an all-pass result. Preserve those outcomes. To recover later from the same folder, send only GET; on 409 wait briefly and repeat GET within your chosen deadline:
+
+```bash
+IFS= read -r TESTER < tester-base.txt
+IFS= read -r SID < session-id.txt
+curl --silent --show-error --max-time 30 --get --data-urlencode "session_id=$SID" -D recovery.headers -o recovery-report.json -w 'Report HTTP %{http_code}\n' "$TESTER/test/report"
+cat recovery-report.json
+```
+
+### Standalone browser tester: full or quick mode on AIMArk
+
+This is a separate server-local regression suite. It uses form `mode=full|quick`, a 32-character browser run ID, and a 303 redirect. It does not accept `target_url`, has no setup call, and is different from the JSON API tester above. An active run may be reused; check the returned mode before describing it as a new full/quick run.
+
+PowerShell: change only `$Mode` to `quick` for the faster run. It saves `browser-report.json` and the HTML result page.
+
+```powershell
+$Site = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com'
+$Mode = 'full' # or 'quick'
+$Status = curl.exe --silent --show-error --max-time 30 -D browser-start.headers -o browser-start.html -w '%{http_code}' --data-urlencode "mode=$Mode" "$Site/tester/run"
+if ($LASTEXITCODE -ne 0 -or $Status -ne '303') { throw 'Browser start failed; inspect the saved response.' }
+$BrowserId = [regex]::Match((Get-Content browser-start.headers -Raw), '[?&]run=([0-9a-f]{32})').Groups[1].Value
+if (-not $BrowserId) { throw 'No browser run ID in Location.' }
+$BrowserId | Set-Content -LiteralPath browser-run-id.txt -Encoding ASCII
+$Deadline = [DateTime]::UtcNow.AddSeconds(210)
+do {
+    $Browser = Invoke-RestMethod -TimeoutSec 20 -Uri "$Site/tester/report/$BrowserId"
+    $Browser | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath browser-report.json -Encoding UTF8
+    if ($Browser.status -ne 'running') { break }
+    if ([DateTime]::UtcNow -ge $Deadline) { throw 'Keep the browser ID and query its report later.' }
+    Start-Sleep -Seconds 2
+} while ($true)
+if ($Browser.id -cne $BrowserId -or $Browser.mode -cne $Mode) { throw 'Browser run ID or mode differs; inspect browser-report.json.' }
+$Browser | ConvertTo-Json -Depth 30
+curl.exe --fail --silent --show-error --max-time 30 -o browser-results.html "$Site/tester?run=$BrowserId"
+if ($Browser.status -ne 'passed' -or $Browser.report.successful -ne $true -or $Browser.report.tests_run -le 0 -or $Browser.report.failures -ne 0 -or $Browser.report.errors -ne 0 -or $Browser.report.skipped -ne 0) { Write-Warning 'Browser suite did not pass every test group; read browser-report.json.' }
+```
+
+Bash: set `MODE=quick` for quick mode. Copy the 32-character ID from the returned `Location: /tester?run=...` header. Only proceed after HTTP 303.
+
+```bash
+SITE='http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com'
+MODE='full' # or 'quick'
+curl --silent --show-error --max-time 30 --data-urlencode "mode=$MODE" -D - -o browser-start.html -w 'Start HTTP %{http_code}\n' "$SITE/tester/run"
+```
+
+```bash
+IFS= read -r -p 'Browser run ID from Location (32 lowercase hex characters): ' BROWSER_ID
+printf '%s\n' "$BROWSER_ID" > browser-run-id.txt
+curl --silent --show-error --max-time 30 -o browser-report.json -w 'Report HTTP %{http_code}\n' "$SITE/tester/report/$BROWSER_ID"
+cat browser-report.json
+curl --fail --silent --show-error --max-time 30 --get --data-urlencode "run=$BROWSER_ID" -o browser-results.html "$SITE/tester"
+printf 'Live HTML: %s/tester?run=%s\n' "$SITE" "$BROWSER_ID"
+```
+
+If `status` is `running`, repeat only the report/HTML GETs every two seconds, with an overall waiting limit such as 210 seconds; preserve the ID for later. A complete pass requires matching ID/mode, `status: passed`, `report.successful: true`, positive `tests_run`, and zero failures/errors/skips. Saved server HTML may reference site-relative assets; use the printed live HTML URL for original styling.
+
+### Companion-owned tests calling AIMArk's system directly
+
+The companion's own runner uses AIMArk's public `/system` base. Its tester prepares a caller-owned ID, sends its project calls, and reads coverage. These readiness commands do **not** launch the companion's suite or replace its own runner. Keep `X-Test-Session-Id` consistent on health, upload, polling, download, and detection; changing/dropping it makes scoped jobs unavailable. AIMArk's `POD_SYSTEM_URLS` controls outbound targets, not incoming system requests.
+
+```powershell
+$System = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system'
+$CallerId = 'companion-' + [Guid]::NewGuid().ToString('N')
+$Ready = Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 30 -ErrorAction Stop -Uri "$System/test/setup" -ContentType 'application/json' -Body (@{session_id=$CallerId;setup=@{}} | ConvertTo-Json -Compress)
+if ($Ready.StatusCode -ne 201 -or ($Ready.Content | ConvertFrom-Json).session_id -cne $CallerId) { throw 'System did not prepare the requested caller ID.' }
+Invoke-RestMethod -TimeoutSec 30 -Headers @{'X-Test-Session-Id'=$CallerId} -Uri "$System/health"
+# Their runner now sends its own watermark-jobs/status/result/detect calls.
+Invoke-RestMethod -TimeoutSec 30 -Uri "$System/test/report?session_id=$([Uri]::EscapeDataString($CallerId))" | ConvertTo-Json -Depth 20
+```
+
+```bash
+SYSTEM='http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system'
+CALLER_ID="companion-$(date -u +%Y%m%dT%H%M%S)-$$-$RANDOM"
+printf '{"session_id":"%s","setup":{}}\n' "$CALLER_ID" > system-setup-request.json
+curl --silent --show-error --max-time 30 -H 'Content-Type: application/json' --data-binary @system-setup-request.json -D system-setup.headers -o system-setup-response.json -w 'Setup HTTP %{http_code}\n' "$SYSTEM/test/setup"
+cat system-setup-response.json
+# Require 201 and the same CALLER_ID before project calls.
+curl --fail --silent --show-error --max-time 30 -H "X-Test-Session-Id: $CALLER_ID" "$SYSTEM/health"
+# Their runner now sends its own watermark-jobs/status/result/detect calls.
+curl --silent --show-error --max-time 30 --get --data-urlencode "session_id=$CALLER_ID" -o system-coverage.json -w 'Coverage HTTP %{http_code}\n' "$SYSTEM/test/report"
+cat system-coverage.json
+```
+
+System project uploads use multipart `file` plus optional text `payload` (at most 64 characters), not browser `user-file` or survey `ai_status`/`ai_tools`. Upload returns 202; poll the job, download when completed, then detect that download. The system coverage report contains `coverage.code`; it is not the tester's suite `results`. Null coverage counts mean unavailable measurement.
+
+### Error handling and server settings
+
+- A fresh suite needs a fresh setup and ID. Never automatically repeat setup/upload/run POSTs after an uncertain response. Recover through job-status or report GETs.
+- Tester setup 403 means the selected server rejects that target. `POD_SYSTEM_URLS`, when set, **replaces** defaults. The operator must retain every required target, for example both public system bases: `http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system,https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system`. The companion may have its own target policy. These terminal calls do not edit AWS configuration.
+- HTTP 200 is not an all-pass verdict. Read every case outcome and preserve failures/errors/skips. Do not assume a fixed case count or a coverage percentage.
+- API tester IDs, browser run IDs, and watermark job IDs are different. Do not send one kind to another endpoint, duplicate `/system` in returned links, or use loopback URLs for remote tests.
+- The examples use the public deployment names configured for this project. They are not a claim that the current checkout is deployed, that either site is reachable today, or that an unknown companion runner exists. Fetch the live schemas and inspect responses. These examples do not deploy or restart either service.
+
+The following sections describe local installation, development startup, CLI tools, and implementation tests. They require the source tree; the remote HTTP commands above do not.
 
 ## Run the system and tester on separate URLs
 
@@ -145,7 +472,7 @@ The code requires Python 3.10 or newer. The development checks were run with
 Python 3.13. Run these commands in PowerShell:
 
 ```powershell
-Set-Location "C:\Users\PNF40\.vscode\ece-30861\Version_0.4"
+Set-Location "C:\Users\PNF40\.vscode\ece-30861\Version_0.5"
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe main.py
@@ -186,7 +513,7 @@ exactly at the 500 MiB cap can be uploaded.
 
 Deploy a new application version to apply the change. Put `.platform` at the
 **root of the deployment ZIP**, alongside `application.py`, `main.py`, and
-`requirements.txt`; do not put a containing `Version_0.4` directory above them
+`requirements.txt`; do not put a containing `Version_0.5` directory above them
 in the archive. Ensure the dot-prefixed `.platform` directory is included.
 
 To change the limit later, update the file cap and both request limits, keeping
