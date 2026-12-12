@@ -1,6 +1,9 @@
 """Local browser, media, and command-line regression cases."""
 
+from fractions import Fraction
 from io import BytesIO
+import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -174,6 +177,53 @@ class WebTests(unittest.TestCase):
                 self.assertIn(heading, self.client.get(destination).data)
                 self.assertEqual(self.client.get("/download").data, download.data)
 
+    def test_progress_and_download_are_scoped_to_each_upload(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        web.app.config["WATERMARK_PROGRESS_ROOT"] = Path(directory.name)
+        job_id = "a" * 32
+        url = "/watermark-progress/" + job_id
+        observations = []
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        def observe(data, filename, *, progress):
+            def report(percent, message):
+                progress(percent, message)
+                snapshot = self.client.get(url)
+                self.assertEqual(snapshot.json, {"percent": percent, "message": message})
+                self.assertTrue(snapshot.cache_control.no_store)
+                self.assertEqual(self.client.get(url + "/download").status_code, 404)
+                observations.append(percent)
+
+            return wm.watermark_bytes(data, filename, progress=report)
+
+        with patch.object(web, "watermark_bytes", side_effect=observe):
+            first = self.client.post("/insert_submit", headers={"X-Watermark-Job": job_id},
+                                     data={"user-file": (BytesIO(sample_image()), "first.png")})
+        second = self.client.post("/insert_submit", headers={"X-Watermark-Job": "b" * 32},
+                                  data={"user-file": (BytesIO(sample_image(size=(80, 64))), "second.png")})
+        self.assertEqual(observations, [10, 35, 80])
+        self.assertEqual(self.client.get(url).json["percent"], 100)
+        self.assertEqual(first.json["download_url"], url + "/download")
+        for response, filename in ((first, "first.png"), (second, "second.png")):
+            download = self.client.get(response.json["download_url"])
+            self.addCleanup(download.close)
+            self.assertIn(filename, download.headers["Content-Disposition"])
+            self.assertTrue(detector.detect_watermark_bytes(download.data, filename))
+        self.assertEqual(self.client.get("/download").status_code, 400)
+
+    def test_failed_progress_upload_has_no_download(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        web.app.config["WATERMARK_PROGRESS_ROOT"] = Path(directory.name)
+        job_id = "a" * 32
+        response = self.client.post("/insert_submit", headers={"X-Watermark-Job": job_id},
+                                    data={"user-file": (BytesIO(b"invalid image"), "broken.png")})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("message", response.json)
+        self.assertEqual(self.client.get(f"/watermark-progress/{job_id}").status_code, 404)
+        self.assertEqual(self.client.get(f"/watermark-progress/{job_id}/download").status_code, 404)
+
     def test_invalid_uploads_and_download_state(self):
         for route in ["/insert_submit", "/detection"]:
             with self.subTest(route=route):
@@ -282,13 +332,41 @@ class ConfigurationTests(unittest.TestCase):
         self.assertFalse(text.startswith("\ufeff"), "nginx config must not start with a BOM")
 
     def test_wsgi_entry_point(self):
-        from application import application
-        from werkzeug.test import Client
+        # The deployment module opens its databases at import time. Start a
+        # fresh interpreter so this check cannot reuse the server's databases.
+        check = """
+import json
+from application import application
+from werkzeug.test import Client
 
-        client = Client(application)
-        self.assertEqual(client.get("/", buffered=True).headers["Location"], "/system")
-        self.assertEqual(client.get("/system/health").json["status"], "ok")
-        self.assertIn("/test/run", client.get("/tester/openapi.json").json["paths"])
+client = Client(application)
+print(json.dumps({
+    "home": client.get("/", buffered=True).headers.get("Location"),
+    "watermark_page": client.get("/system", buffered=True).status_code,
+    "progress_script": client.get("/assets/watermark-progress.js", buffered=True).status_code,
+    "health": client.get("/system/health", buffered=True).json["status"],
+    "tester_routes": list(client.get("/tester/openapi.json", buffered=True).json["paths"]),
+}))
+"""
+        with tempfile.TemporaryDirectory(prefix="watermark-wsgi-tests-") as directory:
+            root = Path(directory)
+            env = {
+                **os.environ,
+                "SYSTEM_STATE_DB": str(root / "system.sqlite3"),
+                "TESTER_STATE_DB": str(root / "tester.sqlite3"),
+            }
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", check], cwd=PROJECT_ROOT, env=env,
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        endpoints = json.loads(result.stdout)
+        self.assertEqual(endpoints["home"], "/system")
+        self.assertEqual(endpoints["watermark_page"], 200)
+        self.assertEqual(endpoints["progress_script"], 200)
+        self.assertEqual(endpoints["health"], "ok")
+        self.assertIn("/test/run", endpoints["tester_routes"])
 
 
 
@@ -350,6 +428,30 @@ class MediaTests(unittest.TestCase):
         # Decode the complete output, not just the prefix/frame used by detection.
         self._ffmpeg(["-i", output, "-f", "null", "-"])
         return output
+
+    def _video_timing_and_audio_tracks(self, path):
+        index = self._ffmpeg([
+            "-i", path, "-map", "0:v:0", "-map", "0:a?", "-c:a", "copy",
+            "-vf", "scale=2:2", "-c:v", "rawvideo", "-fps_mode:v", "passthrough",
+            "-enc_time_base:v", "filter", "-f", "framecrc", "pipe:1",
+        ]).decode("ascii").splitlines()
+        time_base = next(Fraction(line.split()[-1]) for line in index if line.startswith("#tb 0:"))
+        timestamps = [int(line.split(",")[2]) * time_base for line in index if line.startswith("0,")]
+        audio_tracks = sum(line.startswith("#media_type ") and line.endswith(": audio") for line in index)
+        return timestamps, audio_tracks
+
+    def _audible_onset(self, path):
+        pcm = self._ffmpeg([
+            "-i", path, "-map", "0:a:0", "-ac", "1",
+            "-af", "aresample=48000:async=1:first_pts=0,lowpass=f=2500",
+            "-f", "s16le", "pipe:1",
+        ])
+        samples = np.frombuffer(pcm, dtype="<i2")
+        block_size = 480
+        blocks = samples[:len(samples) // block_size * block_size].reshape(-1, block_size)
+        active = np.flatnonzero(blocks.std(axis=1) > 1000)
+        self.assertGreater(len(active), 0, "The soundtrack has no audible test tone.")
+        return int(active[0]) / 100
 
     def test_audio_formats(self):
         cases = [
@@ -511,7 +613,70 @@ class MediaTests(unittest.TestCase):
         self.assertTrue(fixtures, f"No stock videos found in {FIXTURE_DIR}")
         for source in fixtures:
             with self.subTest(fixture=source.name):
-                self._roundtrip(source)
+                output = self._roundtrip(source)
+                if source.name == "deer-creek-falls.mp4":
+                    self.assertTrue(wm._audio_has_watermark(output, allow_original=False))
+
+    def test_variable_rate_video_preserves_frame_times_and_first_audio(self):
+        source = self.root / "variable_rate.mp4"
+        self._ffmpeg([
+            "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=25:duration=2.4",
+            "-itsoffset", "0.35", "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.6",
+            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=2.4",
+            "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0",
+            "-vf", r"select=not(mod(n\,5))+eq(mod(n\,5)\,2)",
+            "-fps_mode:v", "passthrough", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", source,
+        ])
+        output = self._roundtrip(source)
+        original_times, original_tracks = self._video_timing_and_audio_tracks(source)
+        marked_times, marked_tracks = self._video_timing_and_audio_tracks(output)
+        self.assertEqual(original_tracks, 2)
+        self.assertEqual(marked_tracks, 1)
+        self.assertEqual(len(original_times), 24)
+        intervals = {later - earlier for earlier, later in zip(original_times, original_times[1:])}
+        self.assertGreater(len(intervals), 1)
+        self.assertEqual(marked_times, original_times)
+        original_onset = self._audible_onset(source)
+        self.assertAlmostEqual(original_onset, 0.35, delta=0.02)
+        self.assertAlmostEqual(self._audible_onset(output), original_onset, delta=0.011)
+        self.assertTrue(wm._audio_has_watermark(output, allow_original=False))
+
+    def test_rotated_odd_video_preserves_display_orientation_and_has_no_audio(self):
+        original = self.root / "odd_dimensions.mp4"
+        self._ffmpeg([
+            "-f", "lavfi", "-i", "testsrc=size=95x63:rate=25:duration=0.48",
+            "-c:v", "libx264", "-pix_fmt", "yuv444p", original,
+        ])
+        rotated = self.root / "rotated.mp4"
+        self._ffmpeg(["-display_rotation:v:0", "90", "-i", original, "-c:v", "copy", rotated])
+        output = self._roundtrip(rotated)
+        for path, size in ((rotated, (63, 95)), (output, (64, 96))):
+            with self.subTest(path=path.name):
+                png = self._ffmpeg([
+                    "-i", path, "-map", "0:v:0", "-frames:v", "1",
+                    "-c:v", "png", "-f", "image2pipe", "pipe:1",
+                ])
+                with Image.open(BytesIO(png)) as frame:
+                    self.assertEqual(frame.size, size)
+                _, audio_tracks = self._video_timing_and_audio_tracks(path)
+                self.assertEqual(audio_tracks, 0)
+
+    def test_video_detector_recognizes_visible_legacy_marker(self):
+        signature = np.unpackbits(np.frombuffer(bytes.fromhex("a6d35c9e71b48f02"), dtype=np.uint8))
+        marker = signature.reshape(8, 8).repeat(4, axis=0).repeat(4, axis=1)
+        frame = np.full((64, 96), 127, dtype=np.uint8)
+        frame[:32, :32] = marker * 255
+        still = self.root / "legacy_marker.png"
+        Image.fromarray(frame).save(still)
+        source = self.root / "legacy_marker.mp4"
+        self._ffmpeg([
+            "-framerate", "25", "-i", still, "-frames:v", "1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", source,
+        ])
+        self.assertFalse(wm._video_has_layers(source))
+        self.assertTrue(detector.detect_watermark_file(source))
 
     def test_video_formats_and_optional_audio(self):
         cases = [
@@ -524,33 +689,49 @@ class MediaTests(unittest.TestCase):
             (".mpeg-2", "mpeg2video", "mpeg", "mp2"),
             (".m2v", "mpeg2video", "mpeg2video", None),
         ]
-        width, height, frames = 96, 64, 10
+        width, height = 96, 64
+        reserved = wm._fib_reserved(width, height)
         for suffix, codec, muxer, audio_codec in cases:
-            for with_audio in ((False, True) if audio_codec else (False,)):
-                with self.subTest(extension=suffix, audio=with_audio):
+            durations = [0, 2] if audio_codec else [0]
+            if suffix == ".mp4":
+                durations.append(0.4)
+            for audio_duration in durations:
+                with self.subTest(extension=suffix, audio_duration=audio_duration):
+                    # Frame-rate conversion must not duplicate the Fibonacci mark.
+                    input_rate = 12 if suffix == ".mpg" and not audio_duration else 25
+                    duration = audio_duration or (1 if input_rate == 12 else 0.4)
+                    frames = round(25 * duration)
+                    with_audio = audio_duration > 0
                     source = self.root / (f"video_{int(with_audio)}" + suffix)
                     args = [
                         "-f", "lavfi", "-i",
-                        "testsrc2=size=96x64:rate=25:duration=0.4",
+                        f"testsrc2=size=96x64:rate={input_rate}:duration={duration}",
                     ]
                     if with_audio:
                         args += [
                             "-f", "lavfi", "-i",
-                            "sine=frequency=440:sample_rate=48000:duration=0.4",
+                            f"sine=frequency=440:sample_rate=48000:duration={duration}",
                             "-c:a", audio_codec,
                         ]
+                    if input_rate == 12:
+                        args += ["-strict", "unofficial"]
                     args += ["-c:v", codec, "-pix_fmt", "yuv420p", "-f", muxer, source]
                     self._ffmpeg(args)
                     output = self._roundtrip(source)
                     raw = self._ffmpeg([
                         "-i", output, "-map", "0:v:0", "-fps_mode", "passthrough",
-                        "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
+                        "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1",
                     ])
-                    self.assertEqual(len(raw), width * height * frames)
-                    last = np.frombuffer(raw[-width * height:], np.uint8).reshape(height, width)
-                    png = BytesIO()
-                    Image.fromarray(last).save(png, format="PNG")
-                    # Video still embeds the legacy visible marker, not the image Haar mark.
-                    self.assertIs(wm._image_has_watermark(png.getvalue()), True)
+                    luma_size = width * height
+                    frame_size = luma_size * 3 // 2
+                    self.assertEqual(len(raw), frame_size * frames)
+                    for frame in range(frames):
+                        plane = np.frombuffer(
+                            raw, np.uint8, count=luma_size, offset=frame * frame_size
+                        ).reshape(height, width)
+                        self.assertTrue(wm.detect_wavelet_plane(
+                            plane, step=wm._VIDEO_WAVELET_STEP
+                        )["detected"], f"missing Haar watermark at frame {frame}")
+                        self.assertEqual(wm.detect_fib_plane(plane, reserved), frame == 0)
                     if with_audio:
-                        self._ffmpeg(["-i", output, "-map", "0:a:0", "-f", "null", "-"])
+                        self.assertEqual(wm._audio_has_watermark(output), duration >= 1.28)

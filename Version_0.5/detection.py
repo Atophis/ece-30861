@@ -5,8 +5,8 @@ detect_watermark_bytes(data, filename) and detect_watermark_file(path) return:
     False: no matching watermark was found.
 
 Invalid, unsupported, or unreadable files raise an exception instead of being
-reported as unwatermarked. Images use the Haar wavelet detector through
-watermark.has_watermark; audio and video retain their existing marker checks.
+reported as unwatermarked. Video detection checks for the Haar and Fibonacci
+signatures in the first frame or for the legacy grid in older videos.
 
 Standalone use: python detection.py path/to/file.png
 """
@@ -25,7 +25,6 @@ def detect_watermark_bytes(data: bytes, filename: str) -> bool:
     """
     if not data:
         raise WatermarkError("The file is empty.")
-    # Dispatches images to the wavelet detector and audio/video to legacy checks.
     return has_watermark(data, filename)
 
 

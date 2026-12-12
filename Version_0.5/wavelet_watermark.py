@@ -12,6 +12,16 @@ _SIGNATURE = np.unpackbits(np.frombuffer(bytes.fromhex('a6d35c9e71b48f02'), dtyp
 _REPEATS = 1
 _STEP = 8.0
 _MIN_MARGIN = 3.0  # Coefficient units; maximum possible margin is _STEP / 2.
+_BITS = np.tile(_SIGNATURE, _REPEATS)
+_ROW_OFFSETS = np.array([0, 0, 1, 1])
+_COLUMN_OFFSETS = np.array([0, 1, 0, 1])
+_DETAIL_SIGNS = np.array([1, 1, -1, -1])
+_CANDIDATES = np.array([
+    (index, scale, offset)
+    for index in range(-4, 5)
+    for scale in (1.0, 1.5, 2.0)
+    for offset in (0, -0.25, 0.25)
+])
 
 
 def _load(width, height, source):
@@ -31,21 +41,71 @@ def _load(width, height, source):
     return image.convert('RGBA' if 'A' in image.getbands() or 'transparency' in image.info else 'RGB')
 
 
-def _locations(array):
-    """Select reproducible blocks across the image regardless of alpha."""
-    h, w = array.shape[:2]
-    locations = [(y, x) for y in range(0, h - 1, 2) for x in range(0, w - 1, 2)]
-    count = len(_SIGNATURE) * _REPEATS
-    if len(locations) < count:
+def wavelet_locations(width, height):
+    """Return arrays of the selected blocks' top-left rows and columns."""
+    columns = width // 2
+    available = columns * (height // 2)
+    count = len(_BITS)
+    if available < count:
         raise ValueError(f'image needs at least {count} 2-by-2 blocks')
-    indexes = np.linspace(0, len(locations) - 1, count, dtype=int)
-    return [locations[i] for i in indexes]
+    indexes = np.linspace(0, available - 1, count, dtype=int)
+    rows, columns = np.divmod(indexes, columns)
+    return 2 * rows, 2 * columns
+
+
+def _locations(array):
+    return list(zip(*wavelet_locations(array.shape[1], array.shape[0])))
 
 
 def _detail(block):
     # Orthonormal 2-D Haar vertical-detail coefficient of the blue channel.
     a, b, c, d = block.astype(float).ravel()
     return (a + b - c - d) / 2
+
+
+def _block_pixels(plane):
+    rows, columns = wavelet_locations(plane.shape[1], plane.shape[0])
+    return rows[:, None] + _ROW_OFFSETS, columns[:, None] + _COLUMN_OFFSETS
+
+
+def embed_wavelet_plane(plane, *, step=_STEP):
+    """Embed the fixed signature in a writable uint8 pixel plane in place."""
+    rows, columns = _block_pixels(plane)
+    blocks = plane[rows, columns].astype(float)
+    coefficients = (blocks @ _DETAIL_SIGNS) / 2
+
+    # Try the nearby quantization bins, including extra displacement to
+    # compensate for clipping on saturated pixels.
+    offsets, scales, fractions = _CANDIDATES.T
+    indexes = np.rint(coefficients / step)[:, None] + offsets
+    changes = scales * ((indexes + fractions) * step - coefficients[:, None]) / 2
+    reconstructed = np.clip(
+        np.rint(blocks[:, None, :] + changes[..., None] * _DETAIL_SIGNS), 0, 255
+    )
+
+    # Evaluate after rounding and clipping. Among valid candidates, choose the
+    # lowest squared pixel change, breaking ties by the original search order.
+    actual = (reconstructed @ _DETAIL_SIGNS) / 2
+    decoded = np.rint(actual / step)
+    margins = step / 2 - np.abs(actual - decoded * step)
+    valid = (indexes % 2 == _BITS[:, None]) & (decoded % 2 == _BITS[:, None])
+    valid &= margins >= _MIN_MARGIN * (step / _STEP)
+    if not np.all(valid.any(axis=1)):
+        raise ValueError('image cannot meet the minimum wavelet coefficient margin')
+    costs = np.square(reconstructed - blocks[:, None, :]).sum(axis=-1)
+    best = np.argmin(np.where(valid, costs, np.inf), axis=1)
+    plane[rows, columns] = reconstructed[np.arange(len(blocks)), best]
+
+
+def detect_wavelet_plane(plane, *, step=_STEP):
+    """Check a pixel plane for the fixed signature at the given step."""
+    blocks = plane[_block_pixels(plane)].astype(float)
+    coefficients = (blocks @ _DETAIL_SIGNS) / 2
+    bits = np.rint(coefficients / step).astype(int) % 2
+    votes = bits.reshape(_REPEATS, len(_SIGNATURE)).sum(axis=0)
+    recovered = votes > _REPEATS // 2
+    agreement = float(np.mean(recovered == _SIGNATURE))
+    return {'detected': agreement >= 0.95, 'agreement': agreement}
 
 
 def apply_wavelet_watermark(width, height, image_source):
@@ -56,36 +116,11 @@ def apply_wavelet_watermark(width, height, image_source):
     Raises ValueError if clipping prevents reliable embedding. The input is
     unchanged. Save the returned image as PNG to preserve the coefficient bits.
     """
-    image = _load(width, height, image_source)
-    array = np.array(image)
-    for (y, x), bit in zip(_locations(array), np.tile(_SIGNATURE, _REPEATS)):
-        block = array[y:y+2, x:x+2, 2].astype(float)
-        coefficient = _detail(block)
-        # Quantization index parity stores one bit. Try nearby valid targets
-        # and select the smallest pixel change that survives integer clipping.
-        nearest = int(round(coefficient / _STEP))
-        candidates = []
-        for index in range(nearest - 4, nearest + 5):
-            if index % 2 != int(bit):
-                continue
-            # Extra displacement compensates for clipping at black/white.
-            for scale in (1.0, 1.5, 2.0):
-                for offset in (0, -0.25, 0.25):
-                    change = scale * ((index + offset) * _STEP - coefficient) / 2
-                    reconstructed = np.clip(np.rint(block + [[change, change], [-change, -change]]), 0, 255).astype(np.uint8)
-                    actual = _detail(reconstructed)
-                    decoded_index = int(round(actual / _STEP))
-                    # Measure after rounding/clipping, not against the target.
-                    margin = _STEP / 2 - abs(actual - decoded_index * _STEP)
-                    if decoded_index % 2 == int(bit) and margin >= _MIN_MARGIN:
-                        candidates.append((np.sum((reconstructed.astype(float) - block) ** 2), reconstructed))
-        if not candidates:
-            raise ValueError('image cannot meet the minimum wavelet coefficient margin')
-        array[y:y+2, x:x+2, 2] = min(candidates, key=lambda item: item[0])[1]
-    result = Image.fromarray(array)
-    if not detect_wavelet_watermark(width, height, result)['detected']:
+    array = np.array(_load(width, height, image_source))
+    embed_wavelet_plane(array[:, :, 2])
+    if not detect_wavelet_plane(array[:, :, 2])['detected']:
         raise ValueError('watermark verification failed')
-    return result
+    return Image.fromarray(array)
 
 
 def detect_wavelet_watermark(width, height, image_source):
@@ -94,10 +129,4 @@ def detect_wavelet_watermark(width, height, image_source):
     Requires the same dimensions and alignment. The 95% threshold is an
     engineering default, not a calibrated false-positive or security guarantee.
     """
-    array = np.array(_load(width, height, image_source))
-    bits = [int(round(_detail(array[y:y+2, x:x+2, 2]) / _STEP)) % 2
-            for y, x in _locations(array)]
-    votes = np.array(bits).reshape(_REPEATS, len(_SIGNATURE)).sum(axis=0)
-    recovered = votes > _REPEATS // 2
-    agreement = float(np.mean(recovered == _SIGNATURE))
-    return {'detected': agreement >= 0.95, 'agreement': agreement}
+    return detect_wavelet_plane(np.asarray(_load(width, height, image_source))[:, :, 2])

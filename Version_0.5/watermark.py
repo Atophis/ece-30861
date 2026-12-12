@@ -1,12 +1,8 @@
 """Basic content watermarks for one image, audio clip, or video at a time.
 
-Images/video receive an opaque binary pattern in the top-left corner. Audio
-receives an ultrasonic 64-bit tone sequence in a loud enough 1.28-second passage.
-The marks are removable and may be visible or audible.
-Images receive a Haar wavelet watermark; video retains the visible binary marker. Audio
-receives a 64-bit tone sequence mixed into its first 1.28 seconds; shorter audio
-is padded to fit. These marks are intentionally simple, visible/audible, and
-removable, not cryptographic proof of ownership or AI generation.
+Images receive a Haar wavelet watermark. Video receives a Haar mark in each
+frame, a Fibonacci pixel mark in the first frame, and an ultrasonic mark in
+its first audio track when the track is at least 1.28 seconds long.
 
 Install requirements.txt, then use watermark_bytes(data, filename) from Flask,
 or run: python watermark.py input.mp3 output.mp3
@@ -17,9 +13,11 @@ preserve decoded peaks. Audio/video are re-encoded in the original format.
 PNG/JPEG inputs are treated as still images.
 """
 
+import argparse
+from collections import Counter
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-import argparse
 import subprocess
 import tempfile
 
@@ -28,7 +26,14 @@ import numpy as np
 import soundfile as sf
 from PIL import Image, ImageOps
 
-from wavelet_watermark import apply_wavelet_watermark, detect_wavelet_watermark
+from fibPixelsWatermark import detect_fib_plane, embed_fib_plane
+from wavelet_watermark import (
+    apply_wavelet_watermark,
+    detect_wavelet_plane,
+    detect_wavelet_watermark,
+    embed_wavelet_plane,
+    wavelet_locations,
+)
 
 
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg"})
@@ -58,17 +63,31 @@ _MP3_AUDIO_RMS_FRACTION = 0.12
 _MP3_RECOVERY_MAX_PEAK = 0.045
 _QUIET_AUDIO_MIN_MATCHES = 56
 _QUIET_AUDIO_DETECTION_FLOOR = 0.0009
+_VIDEO_AUDIO_MIN_PEAK = 0.002
+_VIDEO_WAVELET_STEP = 40.0
+ProgressCallback = Callable[[int, str], None]
 
 
 class WatermarkError(ValueError):
     """The input cannot be watermarked or its format is unsupported."""
 
 
+def _report_progress(progress: ProgressCallback | None, percent: int, message: str) -> None:
+    if progress is not None:
+        progress(percent, message)
+
+
+def _ffmpeg_command(args):
+    return [
+        imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-hide_banner",
+        "-loglevel", "error", "-y", *map(str, args),
+    ]
+
+
 def _run_ffmpeg(args: list[str]) -> bytes:
     try:
         result = subprocess.run(
-            [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-hide_banner",
-             "-loglevel", "error", "-y", *map(str, args)],
+            _ffmpeg_command(args),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, check=False,
         )
@@ -199,10 +218,11 @@ def _read_pcm(path: Path) -> tuple[np.ndarray, int]:
     return samples, samples.shape[1]
 
 
-def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
+def _watermark_audio(source: Path, target: Path, suffix: str, progress=None) -> None:
     decoded = target.with_name("decoded.wav")
+    _report_progress(progress, 10, "Decoding the audio")
     _decode_audio(source, decoded)
-    samples, channels = _read_pcm(decoded)
+    samples, _ = _read_pcm(decoded)
     if not len(samples):
         raise WatermarkError("The audio contains no samples.")
     mp3 = suffix == ".mp3"
@@ -220,8 +240,7 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
         ))
 
     start, rms = _select_audio_window(samples)
-    stop = start + rms.size * _SYMBOL_SAMPLES
-    original = samples[start:stop]
+    _report_progress(progress, 35, "Applying the audio watermark")
 
     cutoff = str(_ULTRASONIC_CUTOFF_HZ)
     codecs = {
@@ -231,19 +250,14 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
         ".wav": ["-c:a", "pcm_s16le", "-f", "wav"],
     }
     marked = target.with_name("marked.wav")
-    for pairs, limit in attempts:
+    for index, (pairs, limit) in enumerate(attempts):
         # Build each candidate from the original PCM, including after a failed encode.
-        passage = original.copy()
-        levels = np.minimum(rms * rms_fraction, limit)
-        _mix_quiet_audio_marker(passage, levels, pairs, limit, sample_bounds)
-        sections = (samples[:start], passage, samples[stop:])
         subtype = "FLOAT" if mp3 else "PCM_16"
-        with sf.SoundFile(str(marked), "w", samplerate=_SAMPLE_RATE, channels=channels,
-                          subtype=subtype) as audio:
-            for section in sections:
-                audio.write(section)
+        _write_marked_pcm(marked, samples, start, rms, rms_fraction, pairs, limit,
+                          sample_bounds, subtype)
 
         _run_ffmpeg(["-i", str(marked), "-map", "0:a:0", *codecs[suffix], str(target)])
+        _report_progress(progress, 60 + 10 * index, "Checking the encoded audio")
         if _audio_has_watermark(target, allow_original=False):
             return
 
@@ -251,6 +265,17 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
         "The ultrasonic watermark could not be verified in the encoded audio. "
         "Try a 48 kHz PCM WAV copy of the original or a recording with more headroom."
     )
+
+
+def _write_marked_pcm(path, samples, start, rms, fraction, pairs, limit, bounds, subtype):
+    stop = start + rms.size * _SYMBOL_SAMPLES
+    passage = samples[start:stop].copy()
+    levels = np.minimum(rms * fraction, limit)
+    _mix_quiet_audio_marker(passage, levels, pairs, limit, bounds)
+    with sf.SoundFile(str(path), "w", samplerate=_SAMPLE_RATE,
+                      channels=samples.shape[1], subtype=subtype) as audio:
+        for section in (samples[:start], passage, samples[stop:]):
+            audio.write(section)
 
 
 def _has_original_audio_marker(blocks: np.ndarray, bits: np.ndarray) -> bool:
@@ -299,11 +324,14 @@ def _audio_has_watermark(source: Path, *, allow_original: bool = True) -> bool:
     return False
 
 
-def watermark_bytes(data: bytes, filename: str) -> bytes:
+def watermark_bytes(
+    data: bytes, filename: str, *, progress: ProgressCallback | None = None,
+) -> bytes:
     """Return marked media bytes, keeping the filename's format.
 
-    Images must be at least 8 by 8 pixels. Audio needs a usable 1.28-second passage.
-    Images require at least 64 2-by-2 blocks. Short audio is padded to 1.28 s.
+    Images require at least 64 2-by-2 blocks. Standalone audio needs a usable
+    1.28-second passage. The optional progress callback receives processing
+    milestones as a percentage and a short description.
     The caller's data and original file are never modified.
     """
     suffix = _suffix(filename)
@@ -311,15 +339,15 @@ def watermark_bytes(data: bytes, filename: str) -> bytes:
         raise WatermarkError("The uploaded file is empty.")
     try:
         if suffix in IMAGE_EXTENSIONS:
-            return _watermark_image(data, suffix)
+            return _watermark_image(data, suffix, progress)
         with tempfile.TemporaryDirectory(prefix="watermark-") as directory:
             source = Path(directory) / ("input" + suffix)
             target = Path(directory) / ("output" + suffix)
             source.write_bytes(data)
             if suffix in AUDIO_EXTENSIONS:
-                _watermark_audio(source, target, suffix)
+                _watermark_audio(source, target, suffix, progress)
             else:
-                _watermark_video(source, target, suffix)
+                _watermark_video(source, target, suffix, progress)
             return target.read_bytes()
     except (OSError, ValueError, sf.SoundFileError) as exc:
         if isinstance(exc, WatermarkError):
@@ -377,18 +405,11 @@ def _main() -> None:
     print(f"Watermarked file saved to {result}")
 
 
-def _marker_cell_size(width: int, height: int) -> int:
-    """Use up to a 32 x 32 marker, shrinking for small inputs."""
-    cell = min(4, width // 8, height // 8)
-    if cell < 1:
-        raise WatermarkError("Images and videos must be at least 8 by 8 pixels.")
-    return cell
-
-
-def _watermark_image(data: bytes, suffix: str) -> bytes:
+def _watermark_image(data: bytes, suffix: str, progress=None) -> bytes:
     """Apply the Haar watermark and verify it survives output encoding."""
     expected_format = "PNG" if suffix.lower() == ".png" else "JPEG"
     try:
+        _report_progress(progress, 10, "Reading the image")
         with Image.open(BytesIO(data)) as source:
             if source.format != expected_format:
                 raise WatermarkError("The image contents do not match its extension.")
@@ -396,11 +417,13 @@ def _watermark_image(data: bytes, suffix: str) -> bytes:
             has_alpha = "A" in oriented.getbands() or "transparency" in oriented.info
             mode = "RGBA" if expected_format == "PNG" and has_alpha else "RGB"
             image = oriented.convert(mode)
+            _report_progress(progress, 35, "Applying the image watermark")
             image = apply_wavelet_watermark(image.width, image.height, image)
             output = BytesIO()
             options = {"quality": 100, "subsampling": 0} if expected_format == "JPEG" else {}
             image.save(output, format=expected_format, **options)
             result = output.getvalue()
+            _report_progress(progress, 80, "Checking the encoded image")
             if not _image_has_wavelet_watermark(result, suffix):
                 raise WatermarkError(
                     "Image encoding damaged the wavelet watermark. Use PNG input for lossless output."
@@ -464,58 +487,236 @@ def _first_video_frame(source: Path) -> bytes:
     ])
 
 
-def _watermark_video(source: Path, target: Path, suffix: str) -> None:
-    """Mark every frame and re-encode to a codec suitable for its container.
-
-    MP4/MOV use H.264/AAC, AVI uses MPEG-4/MP3, and MPEG-2 program streams
-    use MPEG-2/MP2 at 25 fps. M2V is an elementary MPEG-2 video-only stream.
-    Odd dimensions are padded by at most one row/column for compatibility.
-    """
-    with Image.open(BytesIO(_first_video_frame(source))) as frame:
-        cell = _marker_cell_size(*frame.size)
-
-    # Drawing directly avoids an extra image stream and its EOF/timing behavior.
-    filters = ["pad=ceil(iw/2)*2:ceil(ih/2)*2"]
-    for row in range(8):
-        for column in range(8):
-            color = "white" if _MARKER_BITS[row, column] else "black"
-            filters.append(
-                f"drawbox=x={column * cell}:y={row * cell}:w={cell}:h={cell}:"
-                f"color={color}:t=fill"
-            )
-
-    suffix = suffix.lower()
-    args = ["-i", str(source), "-map", "0:v:0"]
-    if suffix == ".m2v":
-        args += ["-an"]
-    else:
-        args += ["-map", "0:a:0?"]
-    args += ["-vf", ",".join(filters), "-pix_fmt", "yuv420p"]
-
+def _watermark_video(source: Path, target: Path, suffix: str, progress=None) -> None:
+    """Stream marked luma frames through FFmpeg and mux the first audio track."""
+    _report_progress(progress, 10, "Reading the video timeline")
+    mpeg = suffix not in {".mp4", ".mov", ".avi"}
+    # Perform the MPEG frame-rate conversion before applying the one-frame mark.
+    rate_filter = "fps=25," if mpeg else ""
+    has_audio, time_base, frame_times, last_duration = _video_timeline(source, rate_filter)
+    timing = target.with_name("video-timing.txt")
+    timing.write_text(_video_timing_filter(time_base, frame_times), encoding="ascii")
+    args = ["-f", "yuv4mpegpipe", "-i", "pipe:0"]
+    if has_audio and suffix != ".m2v":
+        _report_progress(progress, 20, "Processing the video audio track")
+    audio = _prepare_video_audio(source, suffix) if has_audio and suffix != ".m2v" else None
+    if suffix != ".m2v":
+        args += ["-i", audio or source]
+    args += ["-map", "0:v:0"]
+    if suffix != ".m2v":
+        args += ["-map", "1:a:0?"]
+    args += ["-/filter:v", timing]
     if suffix in {".mp4", ".mov"}:
         muxer = "mp4" if suffix == ".mp4" else "mov"
         args += [
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-            "-f", muxer,
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
+            "-fps_mode:v", "passthrough", "-enc_time_base:v", "filter",
+            "-movflags", "+faststart", "-f", muxer,
         ]
+        if last_duration > 0:
+            # MP4/MOV derives sample durations from DTS deltas and needs the
+            # final duration to keep the last presentation frame in its edit list.
+            args += ["-bsf:v", f"setts=pts=PTS:dts=DTS:duration={last_duration}"]
+        args += ["-c:a", "copy"] if audio else ["-c:a", "aac", "-b:a", "192k"]
     elif suffix == ".avi":
-        args += [
-            "-c:v", "mpeg4", "-q:v", "2", "-c:a", "libmp3lame",
-            "-q:a", "2", "-f", "avi",
-        ]
+        args += ["-c:v", "mpeg4", "-q:v", "2", "-fps_mode:v", "passthrough",
+                 "-enc_time_base:v", "filter", "-f", "avi"]
+        args += ["-c:a", "pcm_s16le"] if audio else ["-c:a", "libmp3lame", "-q:a", "2"]
     else:
-        args += ["-c:v", "mpeg2video", "-q:v", "2", "-r", "25"]
+        args += ["-c:v", "mpeg2video", "-q:v", "2", "-fps_mode:v", "passthrough"]
         if suffix == ".m2v":
-            args += ["-f", "mpeg2video"]
+            args += ["-an", "-f", "mpeg2video"]
         else:
-            args += ["-c:a", "mp2", "-b:a", "192k", "-f", "mpeg"]
-    _run_ffmpeg(args + [str(target)])
+            # MP2 discards the ultrasonic tones. Use program-stream LPCM.
+            args += ["-c:a", "pcm_s16be"] if audio else ["-c:a", "mp2", "-b:a", "192k"]
+            args += ["-f", "mpeg"]
+    _report_progress(progress, 30, "Watermarking video frames")
+    _write_video_frames(source, target, args, len(frame_times), rate_filter, progress)
+    _report_progress(progress, 94, "Checking the encoded video")
+    if not _video_has_layers(target):
+        raise WatermarkError("The image watermarks could not be verified in the encoded video.")
+    if audio and not _audio_has_watermark(target, allow_original=False):
+        raise WatermarkError("The audio watermark could not be verified in the encoded video.")
+
+
+def _video_timeline(source, rate_filter=""):
+    # A raw frame pipe carries pixels and frame rate, but not individual PTS.
+    # Read source timestamps at minimal resolution before starting the pipe.
+    index = _run_ffmpeg([
+        "-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-c:a", "copy",
+        "-vf", f"{rate_filter}scale=2:2:flags=fast_bilinear", "-c:v", "rawvideo",
+        "-fps_mode:v", "passthrough", "-enc_time_base:v", "filter",
+        "-f", "framecrc", "pipe:1",
+    ]).decode("ascii").splitlines()
+    time_bases = [line.split()[-1] for line in index if line.startswith("#tb 0:")]
+    timing = [line.split(",")[2:4] for line in index if line.startswith("0,")]
+    if not time_bases or not timing:
+        raise WatermarkError("Cannot read the video timeline.")
+    times = [int(timestamp) for timestamp, _ in timing]
+    return "#media_type 1: audio" in index, time_bases[0], times, int(timing[-1][1])
+
+
+def _video_timing_filter(time_base, times):
+    # Encode constant-rate portions of the source timeline as a linear term.
+    # A balanced expression handles variable-rate portions without a long
+    # chain of comparisons for each frame.
+    intervals = Counter(end - start for start, end in zip(times, times[1:]))
+    interval = intervals.most_common(1)[0][0] if intervals else 0
+    offsets = [(0, times[0])]
+    for frame, timestamp in enumerate(times[1:], start=1):
+        offset = timestamp - frame * interval
+        if offset != offsets[-1][1]:
+            offsets.append((frame, offset))
+
+    def offset_expression(first, last):
+        if first == last:
+            return str(offsets[first][1])
+        middle = (first + last + 1) // 2
+        earlier = offset_expression(first, middle - 1)
+        later = offset_expression(middle, last)
+        return f"if(lt(N,{offsets[middle][0]}),{earlier},{later})"
+
+    offset = offset_expression(0, len(offsets) - 1)
+    return f"settb={time_base},setpts='{interval}*N+({offset})'"
+
+
+def _prepare_video_audio(source: Path, suffix: str) -> Path | None:
+    decoded = source.with_name("video-decoded.wav")
+    _run_ffmpeg([
+        "-i", source, "-map", "0:a:0", "-vn",
+        # Keep any delay before the first audio sample when remuxing.
+        "-af", f"aresample={_SAMPLE_RATE}:async=1:first_pts=0",
+        "-c:a", "pcm_s16le", decoded,
+    ])
+    samples, _ = _read_pcm(decoded)
+    if len(samples) < _MARKER_BITS.size * _SYMBOL_SAMPLES:
+        return None
+
+    attempts = (
+        (_QUIET_AUDIO_RMS_FRACTION, _ULTRASONIC_AUDIO_PAIRS, _QUIET_AUDIO_MAX_PEAK),
+        (_MP3_AUDIO_RMS_FRACTION, _ULTRASONIC_AUDIO_PAIRS, _QUIET_AUDIO_MAX_PEAK),
+        (_MP3_AUDIO_RMS_FRACTION, _ULTRASONIC_AUDIO_PAIRS[:1], _MP3_RECOVERY_MAX_PEAK),
+    )
+    try:
+        start, rms = _select_audio_window(samples)
+    except WatermarkError:
+        # Use a low fixed ultrasonic level when the video has a quiet track.
+        start = 0
+        rms = np.full(_MARKER_BITS.size, _VIDEO_AUDIO_MIN_PEAK)
+        attempts = ((1.0, _ULTRASONIC_AUDIO_PAIRS, _VIDEO_AUDIO_MIN_PEAK),)
+
+    wav = source.with_name("video-marked.wav")
+    aac = suffix in {".mp4", ".mov"}
+    marked = source.with_name("video-marked.m4a") if aac else wav
+    bounds = (-1.0, 1.0 - 1 / 32768)
+    for fraction, pairs, limit in attempts:
+        _write_marked_pcm(wav, samples, start, rms, fraction, pairs, limit, bounds, "PCM_16")
+        if aac:
+            _run_ffmpeg([
+                "-i", wav, "-c:a", "aac", "-b:a", "192k",
+                "-cutoff", str(_ULTRASONIC_CUTOFF_HZ), marked,
+            ])
+        if _audio_has_watermark(marked, allow_original=False):
+            return marked
+    raise WatermarkError("The audio watermark could not be verified in the video soundtrack.")
+
+
+def _y4m_dimensions(header):
+    if not header.startswith(b"YUV4MPEG2 "):
+        raise WatermarkError("Cannot read video frames.")
+    fields = {tag[:1]: tag[1:] for tag in header.split()[1:]}
+    return int(fields[b"W"]), int(fields[b"H"])
+
+
+def _fib_reserved(width, height):
+    ys, xs = wavelet_locations(width, height)
+    return {(int(x) + dx, int(y) + dy) for y, x in zip(ys, xs)
+            for dy in (0, 1) for dx in (0, 1)}
+
+
+def _write_video_frames(source, target, output_args, expected_frames, rate_filter, progress=None):
+    # Keep chroma planes intact. Pad only for even 4:2:0 dimensions and enough
+    # room for both signatures. The frame pipe bounds memory to a few frames.
+    width = "max(16,ceil(iw/2)*2)"
+    height = f"max(max(16,ceil(ih/2)*2),ceil(256/({width}))*2)"
+    filters = f"{rate_filter}pad=w='{width}':h='{height}'"
+    decode_args = [
+        "-i", source, "-map", "0:v:0", "-vf", filters,
+        "-fps_mode", "passthrough", "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "pipe:1",
+    ]
+    try:
+        decode_cmd = _ffmpeg_command(decode_args)
+        encode_cmd = _ffmpeg_command([*output_args, target])
+    except (OSError, RuntimeError) as exc:
+        raise WatermarkError("FFmpeg is unavailable; install requirements.txt.") from exc
+
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+        decode_cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
+    ) as decoder, subprocess.Popen(
+        encode_cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errors,
+    ) as encoder:
+        try:
+            header = decoder.stdout.readline()
+            width, height = _y4m_dimensions(header)
+            reserved = _fib_reserved(width, height)
+            luma_size = width * height
+            size = luma_size * 3 // 2
+            encoder.stdin.write(header)
+            frame_count = 0
+            reported = 30
+            while frame_header := decoder.stdout.readline():
+                raw = bytearray(decoder.stdout.read(size))
+                if not frame_header.startswith(b"FRAME") or len(raw) != size:
+                    raise WatermarkError("Cannot read a complete video frame.")
+                plane = np.frombuffer(raw, dtype=np.uint8, count=luma_size).reshape(height, width)
+                embed_wavelet_plane(plane, step=_VIDEO_WAVELET_STEP)
+                if frame_count == 0:
+                    embed_fib_plane(plane, reserved)
+                encoder.stdin.write(frame_header)
+                encoder.stdin.write(raw)
+                frame_count += 1
+                if progress is not None:
+                    percent = 30 + 60 * min(frame_count, expected_frames) // expected_frames
+                    if percent > reported:
+                        progress(percent, "Watermarking video frames")
+                        reported = percent
+
+            encoder.stdin.close()
+            decode_status = decoder.wait()
+            encode_status = encoder.wait()
+            if decode_status or encode_status or frame_count != expected_frames:
+                raise WatermarkError("Cannot encode the watermarked video.")
+        except (OSError, WatermarkError) as exc:
+            errors.seek(0)
+            detail = errors.read().decode("utf-8", errors="replace").strip()
+            if detail:
+                raise WatermarkError(f"Cannot process this video: {detail[-1500:]}") from exc
+            raise
+        finally:
+            for process in (decoder, encoder):
+                if process.poll() is None:
+                    process.kill()
+
+
+def _video_has_layers(source: Path) -> bool:
+    decoded = BytesIO(_run_ffmpeg([
+        "-i", source, "-map", "0:v:0", "-frames:v", "1",
+        "-pix_fmt", "yuv420p", "-f", "yuv4mpegpipe", "pipe:1",
+    ]))
+    width, height = _y4m_dimensions(decoded.readline())
+    luma_size = width * height
+    if not decoded.readline().startswith(b"FRAME"):
+        raise WatermarkError("Cannot read the first video frame.")
+    if width < 16 or height < 16 or luma_size < 512:
+        return False  # Older videos can be below the capacity of the two layers.
+    plane = np.frombuffer(decoded.read(luma_size), dtype=np.uint8).reshape(height, width)
+    return (detect_wavelet_plane(plane, step=_VIDEO_WAVELET_STEP)["detected"]
+            and detect_fib_plane(plane, _fib_reserved(width, height)))
 
 
 def _video_has_watermark(source: Path) -> bool:
-    """Check the decoded first frame; no container metadata is required."""
-    return _image_has_watermark(_first_video_frame(source))
+    """Detect the luma signatures or the older grid marker."""
+    return _video_has_layers(source) or _image_has_watermark(_first_video_frame(source))
 
 
 if __name__ == "__main__":

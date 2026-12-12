@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block page_title %}Watermark Mode | AI Watermarking{% endblock %}
+{% block head_extra %}
+    <script defer src="{{ url_for('static', filename='watermark-progress.js') }}"></script>
+{% endblock %}
 {% block content %}
 <section class="panel panel--intro">
     <h2>AI Watermarking Tool</h2>
@@ -13,12 +16,27 @@
     </div>
 </section>
 <section class="panel">
-    <form action="{{ url_for('submitFile') }}" method="POST" enctype="multipart/form-data">
+    <form id="watermark-form" action="{{ url_for('submitFile') }}" method="POST"
+          enctype="multipart/form-data"
+          data-status-url="{{ url_for('watermark_status', job_id='0' * 32) }}">
         <div class="field">
             <label for="user-file">Choose a file to watermark:</label>
             <input type="file" id="user-file" name="user-file" required>
         </div>
         <button type="submit" class="button">Add watermark</button>
     </form>
+    <div id="watermark-progress" class="watermark-progress" hidden>
+        <div class="watermark-progress__heading">
+            <label id="watermark-progress-label" for="watermark-progress-bar">Watermark progress</label>
+            <span id="watermark-progress-percent" aria-hidden="true"></span>
+        </div>
+        <progress id="watermark-progress-bar" max="100"></progress>
+        <p id="watermark-progress-message"></p>
+    </div>
+    <p id="watermark-announcement" class="watermark-announcement" role="status"></p>
+    <p id="watermark-error" class="watermark-error" role="alert"></p>
+    <div id="watermark-result" class="watermark-result" hidden>
+        <a id="watermark-download" class="button" download>Download watermarked file</a>
+    </div>
 </section>
 {% endblock %}

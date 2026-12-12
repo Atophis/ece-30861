@@ -1,8 +1,8 @@
 """Run the service's automated checks: python tester.py [--quick] [--report PATH].
 
-The full suite covers synthetic and stock media, local Flask workflows, and
-upload limits. --quick omits audio/video checks. All checks run locally and
-use bundled fixtures or temporary files.
+The full suite covers synthetic and stock media, local Flask workflows, upload
+progress, and the website tester. --quick omits audio/video checks. All checks
+run locally and use bundled fixtures or temporary files.
 """
 
 import argparse
@@ -22,18 +22,21 @@ try:
         MediaTests,
         WebTests,
     )
+    from testing.test_tester_runner import TesterRunnerTests
+    from testing.test_watermark_progress import WatermarkProgressTests
+    from testing.test_wavelet_watermark import WaveletTests
 except ImportError as exc:
     print(f"Cannot load the application: {exc}", file=sys.stderr)
     print("Install requirements.txt with the Python interpreter running this tester.", file=sys.stderr)
     raise SystemExit(2)
 
 
-from testing.test_wavelet_watermark import WaveletTests
-
-
 def run_tests(quick=False, report_path=None):
     """Run local checks and return 0 for success, 1 for failed checks, or 2 for a report error."""
-    classes = [ImageTests, WaveletTests, WebTests, ConfigurationTests, CommandLineTests]
+    classes = [
+        ImageTests, WaveletTests, WebTests, WatermarkProgressTests, TesterRunnerTests,
+        ConfigurationTests, CommandLineTests,
+    ]
     if not quick:
         classes.append(MediaTests)
     suite = unittest.TestSuite(
@@ -73,7 +76,7 @@ def run_tests(quick=False, report_path=None):
 
 def _main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--quick", action="store_true", help="Run image, web, configuration, and command-line checks only")
+    parser.add_argument("--quick", action="store_true", help="Run the local suite without audio/video checks")
     parser.add_argument("--report", type=Path, metavar="PATH", help="Write a JSON report, replacing PATH if it exists")
     args = parser.parse_args()
     return run_tests(quick=args.quick, report_path=args.report)

@@ -26,10 +26,8 @@ JOB_ROOT = Path(tempfile.gettempdir()) / ("ece30861-tester-" + _ROOT_ID)
 
 
 @contextmanager
-def _instance_lock():
-    """Serialize job ownership changes across workers on this instance."""
-    JOB_ROOT.mkdir(parents=True, exist_ok=True)
-    with (JOB_ROOT / "guard").open("a+b") as guard:
+def _file_lock(path):
+    with path.open("a+b") as guard:
         if guard.seek(0, os.SEEK_END) == 0:
             guard.write(b"\0")
             guard.flush()
@@ -50,16 +48,33 @@ def _instance_lock():
                 fcntl.flock(guard.fileno(), fcntl.LOCK_UN)
 
 
+def _instance_lock():
+    """Serialize job ownership changes across workers on this instance."""
+    JOB_ROOT.mkdir(parents=True, exist_ok=True)
+    return _file_lock(JOB_ROOT / "guard")
+
+
 def _job_directory(run_id):
     if not isinstance(run_id, str) or not re.fullmatch(r"[0-9a-f]{32}", run_id):
         raise ValueError("Invalid tester run ID.")
     return JOB_ROOT / run_id
 
 
+def _read_status(directory):
+    with _file_lock(directory / "status.lock"):
+        content = (directory / "status.json").read_text(encoding="utf-8")
+    return json.loads(content)
+
+
 def _write_status(directory, record):
     temporary = directory / ("status-" + uuid4().hex + ".tmp")
-    temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
-    temporary.replace(directory / "status.json")
+    try:
+        temporary.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        # Windows refuses replacement while a reader has the destination open.
+        with _file_lock(directory / "status.lock"):
+            temporary.replace(directory / "status.json")
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _release_active_unlocked(run_id):
@@ -79,7 +94,7 @@ def _release_lock(run_id):
 def get_tester_run(run_id):
     """Read a job summary and the tail of its test output."""
     directory = _job_directory(run_id)
-    record = json.loads((directory / "status.json").read_text(encoding="utf-8"))
+    record = _read_status(directory)
     if record["status"] == "running" and time.time() - record["started_at"] > RUN_TIMEOUT + 30:
         record.update(status="error", message="The tester was interrupted or exceeded its time limit. Run it again.")
     try:
@@ -165,7 +180,7 @@ def _stop_test_process(process):
 
 def _run_job(run_id):
     directory = _job_directory(run_id)
-    record = json.loads((directory / "status.json").read_text(encoding="utf-8"))
+    record = _read_status(directory)
     command = [sys.executable, "-B", str(PROJECT_ROOT / "tester.py"),
                "--report", str(directory / "report.json")]
     if record["mode"] == "quick":

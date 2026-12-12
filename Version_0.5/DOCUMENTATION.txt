@@ -343,25 +343,26 @@ Audio:
     1200/2200 Hz opening marker.
 
 Video:
-    The image pattern is drawn on every frame. Detection checks only the first
-    decoded video frame. The first video stream and optional first audio stream
-    are retained; other streams are not mapped to the output. The retained audio
-    is re-encoded but does not receive a separate audio watermark.
+    The first video stream gets a Haar mark on every frame and a Fibonacci
+    pixel mark on the first full-size frame. Detection checks the first frame
+    and recognizes the older grid as well. The first audio stream receives the
+    ultrasonic mark when it is at least 1.28 seconds long. Quiet tracks use a
+    low fixed level for the ultrasonic tones.
 
     Output encoding:
       MP4/MOV     H.264 video and AAC audio.
-      AVI         MPEG-4 video and MP3 audio.
-      MPEG-2      MPEG-2 video and MP2 audio at 25 video frames per second.
+      AVI         MPEG-4 video, PCM for marked audio, MP3 otherwise.
+      MPEG-2      MPEG-2 video at 25 fps, LPCM for marked audio, MP2 otherwise.
       M2V         MPEG-2 video only, at 25 frames per second.
 
-    Odd video dimensions are padded by at most one row or column for encoding.
+    Odd dimensions are padded to even dimensions. Very small frames are padded
+    to fit both marks.
 
 
 10. CURRENT LIMITS AND DATA HANDLING
 ====================================
 
-- The marks are simple and removable. Image/video patterns are visible; audio
-  tones may be audible. Cropping, trimming, resizing, or further compression can
+- The marks are removable. Cropping, trimming, resizing, or further compression can
   damage detection. A negative result does not prove that a file was never
   watermarked or that it was created by a human.
 - The service recognizes its fixed pattern, not arbitrary third-party marks.
@@ -403,9 +404,10 @@ Run from the project folder after installing requirements.txt:
 
 The default full run covers all 14 accepted extensions, original-negative and
 marked-positive detection, bytes/file APIs, unchanged original files, PNG
-transparency, JPEG recompression, audio placement, video frames and optional
-audio, web navigation, watermark downloads, detection redirects, invalid uploads,
-command-line behavior, and upload limits.
+transparency, JPEG recompression, audio placement, video frame timing, delayed
+and optional audio, web navigation, watermark downloads, detection redirects,
+invalid uploads, command-line behavior, and upload limits. It also checks
+concurrent upload progress, download expiry, and automatic tester status updates.
 
 The upload-limit checks compare the configured 500 MiB file / 501 MiB request
 limits with the nginx configuration. Exact-boundary acceptance and rejection
@@ -415,8 +417,8 @@ against the live Elastic Beanstalk environment.
 Options:
 
     .\.venv\Scripts\python.exe tester.py --quick
-        Runs image, web, configuration, and command-line checks without
-        audio/video checks or FFmpeg execution.
+        Runs image, web, progress, automatic tester, configuration, and
+        command-line checks without using FFmpeg.
 
     .\.venv\Scripts\python.exe tester.py --report test-report.json
         Also writes a JSON report with the selected mode, outcome, test counts,
@@ -428,10 +430,9 @@ check fails or errors, and 2 for setup, argument, or report-writing errors.
 Test counts describe groups, including additional per-format subcases.
 
 The tester reads bundled fixtures in testing/fixtures and stores generated
-media in temporary files. It restores Flask configuration and download
-variables after its web checks. It does not read or modify your own media files
-or make live AWS requests. Full mode reports missing FFmpeg functionality as
-an error rather than silently skipping media checks.
+media and the deployment smoke test's SQLite databases in temporary files.
+It restores Flask configuration and download variables after its web checks.
+Full mode requires FFmpeg, and all checks run locally.
 
 
 12. TROUBLESHOOTING AND VERIFICATION
