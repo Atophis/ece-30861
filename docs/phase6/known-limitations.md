@@ -63,7 +63,7 @@ AC-01–03 remain partially verified against the original specification. The con
 | Integrated AC-04 benchmark, December 12 | 100/100 correct; 50 TP, 50 TN, 0 FP, 0 FN, 0 errors | Local implementation modules; five formats; threshold 90%. |
 | Integrated robustness experiment, December 12 | 10/50 retained detectable marks (20%); 40 missed; 0 processing errors | Supplementary transformations, excluded from AC-04 threshold; no transformed negative controls. |
 | Integrated regression, December 12 | 92/92 unit/integration tests and 21/21 legacy tests passed; 0 failures or skips | Suites overlap; do not sum and describe as unique tests. GitHub Actions Ubuntu/Python 3.12. |
-| Integrated coverage, December 12 | 80% reported branch coverage | Configured exclusions; report is from the combined test run. |
+| Integrated coverage, December 12 | 80.38% combined; 82.40% statement; 72.59% branch | Configured exclusions; calculated from the preserved coverage JSON. `coverage.txt` reports the rounded whole-percent value. |
 | Integrated static analysis, December 12 | Ruff configured checks passed; pip-audit found no known vulnerabilities | Limited tool/dependency scope; not evidence that the system is vulnerability-free. |
 | Historical local/HTTP detection results, December 5 | 100/100 correct in each interface run | Earlier tested commit `5723ecaa623541fb26ab6d9fe3b0538deb7a5f6f`; preserve as historical, not integrated-source evidence. |
 

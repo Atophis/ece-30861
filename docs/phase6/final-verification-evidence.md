@@ -62,11 +62,13 @@ The December 12 CI benchmark exercised local implementation modules, not HTTP in
 |---|---|---|
 | Unit/integration suite | 92/92 passed; zero failures or skips | [unittest.log](evidence/2026-12-12-ec0ea04/regression-and-coverage/unittest.log); CI job 150753294615 |
 | Legacy regression suite | 21/21 passed; zero failures or skips | [regression.log](evidence/2026-12-12-ec0ea04/regression-and-coverage/regression.log) and [JSON summary](evidence/2026-12-12-ec0ea04/regression-and-coverage/regression-results.json) |
-| Combined coverage | 80% reported branch coverage with configured exclusions | [coverage.txt](evidence/2026-12-12-ec0ea04/regression-and-coverage/coverage.txt) and archived JSON/HTML |
+| Combined coverage | 80.38% | [coverage.json](evidence/2026-12-12-ec0ea04/regression-and-coverage/coverage.json); `coverage.txt` reports the rounded whole-percent value |
+| Statement coverage | 82.40% | [coverage.json](evidence/2026-12-12-ec0ea04/regression-and-coverage/coverage.json) |
+| Branch coverage | 72.59% | [coverage.json](evidence/2026-12-12-ec0ea04/regression-and-coverage/coverage.json) |
 | Ruff | `ruff check . --select E4,E7,E9,F`: all configured checks passed | [ruff.txt](evidence/2026-12-12-ec0ea04/static-analysis-results/ruff.txt) |
 | pip-audit | No known vulnerabilities found in scanned Python dependencies | [dependency-audit.json](evidence/2026-12-12-ec0ea04/static-analysis-results/dependency-audit.json) |
 
-The regular and legacy suites have overlapping test execution and must not be added together as a count of unique tests. Coverage uses the workflow's exclusions for tests, testing files and docs; it is not total system coverage. Ruff and pip-audit have limited scope and do not establish that the system is vulnerability-free or assess binary codec/unknown vulnerabilities and infrastructure comprehensively.
+The regular and legacy suites have overlapping test execution and must not be added together as a count of unique tests. Coverage uses the workflow's configured reporting exclusions for tests, testing files and docs; the coverage figures are not total system coverage. Ruff and pip-audit have limited scope and do not establish that the system is vulnerability-free or assess binary codec/unknown vulnerabilities and infrastructure comprehensively.
 
 Relevant regression test identifiers include:
 

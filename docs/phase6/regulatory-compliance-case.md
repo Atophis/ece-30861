@@ -77,7 +77,7 @@ The following summarizes the pod's Phase 2 requirements and acceptance criteria.
 | Effectiveness | Correct marking and detection on controlled media; independent media decoding and preservation checks. Individual 1024×1024 image and video boundary cases passed. | Partial: no evidence that all outputs of a real generative system are consistently marked before release. Human-detectability/readability remains unverified. |
 | Interoperability | Shared pod OpenAPI contract, HTTP client/server and cross-team testing infrastructure. | Partial: API compatibility does not imply that independent detectors recognize the same embedded marks. No universal watermark format or full standards conformance is established. |
 | Robustness | Integrated December 12 transformation experiment: only 10/50 marked files remained detectable (20%); 40/50 were not detected, with zero processing errors. | Significant gap: the tested marking method often loses marks during the tested transformations. No sufficient technical-feasibility or state-of-the-art justification for accepting this gap has been established. |
-| Reliability | Integrated regression evidence: 92 unit/integration and 21 legacy tests passed; reported combined branch coverage 80%. Six marking benchmark unit tests passed. | Partial: small dataset, no representative field error estimates, no production-scale or long-term reliability evidence. Test suites overlap and do not represent unique counts when summed. |
+| Reliability | Integrated regression evidence: 92 unit/integration and 21 legacy tests passed; coverage was 80.38% combined, 82.40% statement and 72.59% branch. Six marking benchmark unit tests passed. | Partial: small dataset, no representative field error estimates, no production-scale or long-term reliability evidence. Test suites overlap and do not represent unique counts when summed. |
 | Accurate provenance | Versioned marker and payload recovery. | A recognized record is not authenticated proof of AI generation. The benchmark does not test forged marks or independently establish authorship. |
 
 ## 5. Verification evidence
@@ -109,7 +109,7 @@ See [benchmark methodology and limitations](detection-benchmark.md) and [local J
 
 ### 5.3 Automated validation and quality controls
 
-The December 12 integrated CI regression job completed **92 unit and integration tests** and **21 legacy regression tests**, with no failures or skips. Configured branch coverage was 80%, using the workflow's reporting exclusions. The CI also passed all six marking benchmark unit tests and all seven AC-04 detection benchmark unit tests. These are source-level checks on the runner; no production deployment was exercised.
+The December 12 integrated CI regression job completed **92 unit and integration tests** and **21 legacy regression tests**, with no failures or skips. Coverage was 80.38% combined, 82.40% statement and 72.59% branch, using the workflow's reporting exclusions. The CI also passed all six marking benchmark unit tests and all seven AC-04 detection benchmark unit tests. These are source-level checks on the runner; no production deployment was exercised.
 
 The integrated static-analysis job ran the configured Ruff command successfully and pip-audit reported no known vulnerabilities in the scanned Python dependency set. These checks do not comprehensively evaluate binary codecs, unknown vulnerabilities or infrastructure and do not establish that the system is vulnerability-free.
 
