@@ -17,6 +17,7 @@ from .checks import (
     expect_status, image_file, job_link, require,
 )
 from .client import CommunicationError, TargetError
+from .shared_cases import build_shared_cases
 
 
 def wav_sample():
@@ -90,7 +91,7 @@ def submit(client, media, payload):
     return job["id"], path
 
 
-def download(client, media, job_id, path):
+def download(client, media, job_id, path, *, accepted_mime_types=None):
     while True:
         job = expect_json(client.request("GET", path), 200, "Poll job")
         check_job_schema(job, "Poll job", media[2].split("/")[0])
@@ -102,7 +103,9 @@ def download(client, media, job_id, path):
     response = client.request("GET", result_path)
     expect_status(response, 200, "Download result")
     mime = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
-    require(mime == media[2], f"Downloaded Content-Type was {mime}; expected {media[2]}.")
+    allowed_mimes = (media[2],) if accepted_mime_types is None else accepted_mime_types
+    require(mime in allowed_mimes,
+            f"Downloaded Content-Type was {mime}; expected {' or '.join(allowed_mimes)}.")
     return media[0], response.body, media[2]
 
 
@@ -389,4 +392,8 @@ CASES = (
     ("unknown-job", check_missing_job),
     ("file-type-mismatch", file_type_mismatch),
     ("watermark-persistence", watermark_persistence),
+) + build_shared_cases(
+    upload_fields=(("payload", "shared-regression"),),
+    submit_png=partial(submit, payload="shared-regression"),
+    verify_marked_png=partial(check_detection, marked=True, payload="shared-regression"),
 )

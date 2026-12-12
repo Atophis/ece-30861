@@ -5,7 +5,7 @@ from io import BytesIO
 from PIL import Image
 
 from tester_service.checks import (
-    TargetJobError, check_health, check_job_schema, check_missing_job,
+    check_health, check_job_schema, check_missing_job,
     expect_json, expect_project_error, expect_status, image_file, job_link, require,
 )
 

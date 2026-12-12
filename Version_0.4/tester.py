@@ -28,9 +28,12 @@ except ImportError as exc:
     raise SystemExit(2)
 
 
+from testing.test_wavelet_watermark import WaveletTests
+
+
 def run_tests(quick=False, report_path=None):
     """Run local checks and return 0 for success, 1 for failed checks, or 2 for a report error."""
-    classes = [ImageTests, WebTests, ConfigurationTests, CommandLineTests]
+    classes = [ImageTests, WaveletTests, WebTests, ConfigurationTests, CommandLineTests]
     if not quick:
         classes.append(MediaTests)
     suite = unittest.TestSuite(

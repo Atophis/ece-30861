@@ -65,22 +65,32 @@ class ImageTests(unittest.TestCase):
                     self.assertEqual(output.size, ImageOps.exif_transpose(clean).size)
 
     def test_small_images_and_transparency(self):
-        for size in [(8, 8), (17, 25), (96, 64)]:
-            with self.subTest(size=size):
-                marked = wm.watermark_bytes(sample_image(size=size, transparent=True), "sample.png")
-                self.assertIs(detector.detect_watermark_bytes(marked, "sample.png"), True)
-                with Image.open(BytesIO(marked)) as image:
-                    self.assertEqual(image.size, size)
-                    self.assertEqual(image.getpixel((0, 0))[3], 255)
-                    if size == (96, 64):
-                        self.assertEqual(image.getpixel((95, 63))[3], 32)
+        for size in [(16, 16), (8, 32), (17, 25), (96, 64)]:
+            for alpha in (0, 32, 255):
+                with self.subTest(size=size, alpha=alpha):
+                    source = Image.new("RGBA", size, (45, 70, 90, alpha))
+                    original = BytesIO()
+                    source.save(original, format="PNG")
+                    marked = wm.watermark_bytes(original.getvalue(), "sample.png")
+                    self.assertIs(detector.detect_watermark_bytes(marked, "sample.png"), True)
+                    with Image.open(BytesIO(marked)) as image:
+                        self.assertEqual(image.size, size)
+                        np.testing.assert_array_equal(np.array(image)[:, :, 3], np.array(source)[:, :, 3])
 
-    def test_jpeg_recompression(self):
-        marked = wm.watermark_bytes(sample_image(".jpeg"), "sample.jpeg")
-        with Image.open(BytesIO(marked)) as image:
-            output = BytesIO()
-            image.save(output, format="JPEG", quality=60)
-        self.assertIs(detector.detect_watermark_bytes(output.getvalue(), "sample.jpeg"), True)
+    def test_below_wavelet_capacity(self):
+        for size in ((8, 8), (14, 18)):
+            with self.subTest(size=size):
+                original = sample_image(size=size)
+                self.assertIs(detector.detect_watermark_bytes(original, "small.png"), False)
+                with self.assertRaises(wm.WatermarkError):
+                    wm.watermark_bytes(original, "small.png")
+
+    def test_jpeg_encoding_rejects_lost_watermark(self):
+        # Recompression survival is not guaranteed. The encoder must reject
+        # its own JPEG output if post-save wavelet verification fails.
+        with patch.object(wm, "_image_has_wavelet_watermark", return_value=False):
+            with self.assertRaisesRegex(wm.WatermarkError, "encoding damaged"):
+                wm.watermark_bytes(sample_image(".jpeg"), "sample.jpeg")
 
     def test_file_api_preserves_original_and_refuses_overwrite(self):
         with tempfile.TemporaryDirectory(prefix="watermark-file-test-") as directory:
@@ -540,6 +550,7 @@ class MediaTests(unittest.TestCase):
                     last = np.frombuffer(raw[-width * height:], np.uint8).reshape(height, width)
                     png = BytesIO()
                     Image.fromarray(last).save(png, format="PNG")
-                    self.assertIs(detector.detect_watermark_bytes(png.getvalue(), "last.png"), True)
+                    # Video still embeds the legacy visible marker, not the image Haar mark.
+                    self.assertIs(wm._image_has_watermark(png.getvalue()), True)
                     if with_audio:
                         self._ffmpeg(["-i", output, "-map", "0:a:0", "-f", "null", "-"])

@@ -1,0 +1,159 @@
+
+name: Python Automated Tests
+
+on:
+  push:
+    branches:
+      - main
+      - restructure
+      - 'phase6-*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression-tests:
+    name: Version 0.4 Regression Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: Version_0.4
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Version_0.4/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install coverage
+          mkdir -p ci-artifacts
+
+      - name: Run unit and integration tests
+        run: |
+          coverage run --branch --source=. -m unittest discover -v 2>&1 | tee ci-artifacts/unittest.log
+
+      - name: Run legacy regression suite
+        run: |
+          coverage run --branch --source=. --append tester.py --report ci-artifacts/regression-results.json 2>&1 | tee ci-artifacts/regression.log
+
+      - name: Generate coverage reports
+        if: always()
+        run: |
+          if [ -f .coverage ]; then
+            coverage report -m --omit="*/testing/*,*/test_*.py,*/docs/*" | tee ci-artifacts/coverage.txt
+            coverage json --omit="*/testing/*,*/test_*.py,*/docs/*" -o ci-artifacts/coverage.json
+            coverage html --omit="*/testing/*,*/test_*.py,*/docs/*" -d ci-artifacts/coverage-html
+          fi
+
+      - name: Upload regression and coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-and-coverage
+          path: Version_0.4/ci-artifacts/
+          if-no-files-found: warn
+
+  detection-benchmark:
+    name: AC-04 Detection Accuracy Benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: Version_0.4
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Version_0.4/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          mkdir -p ci-artifacts
+
+      - name: Run benchmark unit tests
+        run: |
+          python -m unittest testing.test_detection_benchmark -v
+
+      - name: Run AC-04 benchmark
+        run: |
+          python -m testing.detection_benchmark \
+            --robustness \
+            --output ci-artifacts/detection-results.json \
+            2>&1 | tee ci-artifacts/benchmark.log
+
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ac04-benchmark-results
+          path: Version_0.4/ci-artifacts/
+          if-no-files-found: warn
+
+  static-checks:
+    name: Static Analysis and Dependency Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: Version_0.4
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Version_0.4/requirements.txt
+
+      - name: Install analysis tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install ruff pip-audit
+          mkdir -p ci-artifacts
+
+      - name: Run Ruff
+        run: |
+          ruff check . --select E4,E7,E9,F 2>&1 | tee ci-artifacts/ruff.txt
+
+      - name: Audit dependency vulnerabilities
+        if: success() || failure()
+        run: |
+          pip-audit -f json -o ci-artifacts/dependency-audit.json
+
+      - name: Upload static analysis evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-analysis-results
+          path: Version_0.4/ci-artifacts/
+          if-no-files-found: warn
