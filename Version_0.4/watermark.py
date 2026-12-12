@@ -1,5 +1,8 @@
 """Basic content watermarks for one image, audio clip, or video at a time.
 
+Images/video receive an opaque binary pattern in the top-left corner. Audio
+receives an ultrasonic 64-bit tone sequence in a loud enough 1.28-second passage.
+The marks are removable and may be visible or audible.
 Images receive a Haar wavelet watermark; video retains the visible binary marker. Audio
 receives a 64-bit tone sequence mixed into its first 1.28 seconds; shorter audio
 is padded to fit. These marks are intentionally simple, visible/audible, and
@@ -9,8 +12,9 @@ Install requirements.txt, then use watermark_bytes(data, filename) from Flask,
 or run: python watermark.py input.mp3 output.mp3
 
 has_watermark(data, filename) verifies the mark from decoded media, not metadata.
-Audio is resampled to 48 kHz using 16-bit PCM for processing. Audio/video are
-re-encoded in the original format. PNG/JPEG inputs are treated as still images.
+Audio is resampled to 48 kHz for processing. MP3 uses floating-point PCM to
+preserve decoded peaks. Audio/video are re-encoded in the original format.
+PNG/JPEG inputs are treated as still images.
 """
 
 from io import BytesIO
@@ -18,10 +22,10 @@ from pathlib import Path
 import argparse
 import subprocess
 import tempfile
-import wave
 
 import imageio_ffmpeg
 import numpy as np
+import soundfile as sf
 from PIL import Image, ImageOps
 
 from wavelet_watermark import apply_wavelet_watermark, detect_wavelet_watermark
@@ -40,7 +44,20 @@ _MARKER_BITS = np.unpackbits(
 ).reshape(8, 8)
 _SAMPLE_RATE = 48000
 _SYMBOL_SAMPLES = 960  # 20 ms per bit, 1.28 seconds for all 64 bits.
-_FREQUENCIES = (1200, 2200)
+_ORIGINAL_AUDIO_FREQUENCIES = (1200, 2200)
+_PREVIOUS_AUDIO_PAIRS = ((600, 900), (1050, 1450), (1500, 1850))
+_ULTRASONIC_AUDIO_PAIRS = ((22_000, 22_800), (21_100, 21_950), (21_700, 22_200))
+_MP3_RETRY_AUDIO_PAIRS = ((21_300, 21_900),)
+_ULTRASONIC_CUTOFF_HZ = 23_500
+_QUIET_AUDIO_MIN_RMS = 0.025
+_QUIET_AUDIO_MIN_ACTIVE_SYMBOLS = 60
+_AUDIO_SCAN_SYMBOLS = 256
+_QUIET_AUDIO_MAX_PEAK = 0.025
+_QUIET_AUDIO_RMS_FRACTION = 0.06
+_MP3_AUDIO_RMS_FRACTION = 0.12
+_MP3_RECOVERY_MAX_PEAK = 0.045
+_QUIET_AUDIO_MIN_MATCHES = 56
+_QUIET_AUDIO_DETECTION_FLOOR = 0.0009
 
 
 class WatermarkError(ValueError):
@@ -70,24 +87,116 @@ def _suffix(filename: str) -> str:
     return suffix
 
 
-def _audio_basis() -> tuple[np.ndarray, np.ndarray]:
+def _audio_basis(frequencies: tuple[int, ...]) -> np.ndarray:
     time = np.arange(_SYMBOL_SAMPLES) / _SAMPLE_RATE
-    phase = 2 * np.pi * np.asarray(_FREQUENCIES)[:, None] * time
-    return np.sin(phase), np.cos(phase)
+    phase = 2 * np.pi * np.asarray(frequencies)[:, None] * time
+    return np.stack((np.sin(phase), np.cos(phase)), axis=1)
 
 
-def _decode_audio(source: Path, target: Path, *, prefix_only: bool = False) -> None:
-    args = ["-i", str(source), "-map", "0:a:0", "-vn"]
-    if prefix_only:
-        args += ["-t", "1.28"]
-    _run_ffmpeg(args + ["-ar", str(_SAMPLE_RATE), "-c:a", "pcm_s16le", str(target)])
+def _audio_weights(blocks: np.ndarray, basis: np.ndarray) -> np.ndarray:
+    components = basis.reshape(-1, _SYMBOL_SAMPLES)
+    weights = (blocks @ components.T) * (2 / _SYMBOL_SAMPLES)
+    return weights.reshape(len(blocks), len(basis), 2)
+
+
+def _audio_pair_basis(pairs: tuple[tuple[int, int], ...]) -> np.ndarray:
+    return _audio_basis(tuple(frequency for pair in pairs for frequency in pair))
+
+
+def _select_audio_window(samples: np.ndarray) -> tuple[int, np.ndarray]:
+    symbols = _MARKER_BITS.size
+    complete_blocks = len(samples) // _SYMBOL_SAMPLES
+    if complete_blocks < symbols:
+        raise WatermarkError("The audio watermark needs at least 1.28 seconds of audio.")
+
+    blocks = samples[:complete_blocks * _SYMBOL_SAMPLES].reshape(
+        complete_blocks, _SYMBOL_SAMPLES, -1
+    )
+    rms = np.empty(complete_blocks)
+    for first in range(0, complete_blocks, _AUDIO_SCAN_SYMBOLS):
+        batch = blocks[first:first + _AUDIO_SCAN_SYMBOLS]
+        # Measure the audio per channel so DC and stereo cancellation do not
+        # inflate or hide the level of the source.
+        rms[first:first + len(batch)] = np.sqrt(np.var(batch, axis=1).mean(axis=1))
+
+    active = rms >= _QUIET_AUDIO_MIN_RMS
+    window = np.ones(symbols, dtype=np.int8)
+    count = np.convolve(active.astype(np.int8), window, mode="valid")
+    masked_rms = np.where(active, rms, 0)
+    total = np.convolve(masked_rms, window, mode="valid")
+    eligible = count >= _QUIET_AUDIO_MIN_ACTIVE_SYMBOLS
+    if not np.any(eligible):
+        raise WatermarkError("The audio has no 1.28-second passage with enough sound to mask the watermark.")
+    start = int(np.argmax(np.where(eligible, total, -np.inf)))
+
+    return start * _SYMBOL_SAMPLES, masked_rms[start:start + symbols]
+
+
+def _mix_quiet_audio_marker(
+    samples: np.ndarray,
+    levels: np.ndarray,
+    pairs: tuple[tuple[int, int], ...],
+    peak_limit: float,
+    sample_bounds: tuple[float, float],
+) -> None:
+    bits = _MARKER_BITS.ravel()
+    symbols = np.arange(bits.size)
+    blocks = samples.reshape(bits.size, _SYMBOL_SAMPLES, -1)
+    basis = _audio_pair_basis(pairs)
+    weights = _audio_weights(blocks.mean(axis=2), basis).reshape(bits.size, -1, 2, 2)
+    peaks = np.linalg.norm(weights, axis=-1)
+    chosen = peaks[symbols, :, bits]
+    other = peaks[symbols, :, 1 - bits]
+
+    # Choose the pair that requires the smallest correction in active blocks.
+    target = levels[:, None]
+    boost = np.maximum(target - chosen, 0)
+    suppress = np.maximum(other - 0.2 * np.maximum(target, chosen), 0)
+    active = levels > 0
+    pair = np.argmin(np.sum(np.square(boost[active]) + np.square(suppress[active]), axis=0))
+
+    # Reinforce the chosen carrier at its existing phase. Reserve as much
+    # correction for suppressing the other carrier, within the global cap.
+    pair_weights = weights[:, pair]
+    pair_peaks = peaks[:, pair, :, None]
+    phases = np.zeros_like(pair_weights)
+    phases[:, :, 0] = 1
+    np.divide(pair_weights, pair_peaks, out=phases, where=pair_peaks > 0)
+    boost = boost[:, pair]
+    correction_limit = np.minimum(2 * levels, peak_limit)
+    suppress = np.minimum(suppress[:, pair], correction_limit - boost)
+    phases[symbols, bits] *= boost[:, None]
+    phases[symbols, 1 - bits] *= -suppress[:, None]
+    pair_basis = basis[2 * pair:2 * pair + 2].reshape(4, _SYMBOL_SAMPLES)
+    correction = phases.reshape(bits.size, 4) @ pair_basis
+
+    # Taper the tone transitions over 3 ms without fading the source audio.
+    fade = np.ones(_SYMBOL_SAMPLES)
+    ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, 144))
+    fade[:len(ramp)], fade[-len(ramp):] = ramp, ramp[::-1]
+    correction *= fade
+
+    # Limit a whole symbol together. Clipping individual samples would create
+    # lower-frequency distortion from the ultrasonic carriers.
+    minimum, maximum = sample_bounds
+    headroom = np.where(
+        correction >= 0, maximum - blocks.max(axis=2), blocks.min(axis=2) - minimum
+    )
+    magnitude = np.abs(correction)
+    gain = np.ones_like(correction)
+    np.divide(headroom, magnitude, out=gain, where=magnitude > headroom)
+    blocks += (correction * gain.min(axis=1, keepdims=True))[..., None]
+
+
+def _decode_audio(source: Path, target: Path) -> None:
+    pcm_codec = "pcm_f32le" if source.suffix.lower() == ".mp3" else "pcm_s16le"
+    _run_ffmpeg(["-i", str(source), "-map", "0:a:0", "-vn",
+                 "-ar", str(_SAMPLE_RATE), "-c:a", pcm_codec, str(target)])
 
 
 def _read_pcm(path: Path) -> tuple[np.ndarray, int]:
-    with wave.open(str(path), "rb") as audio:
-        channels = audio.getnchannels()
-        samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2")
-    return samples.reshape(-1, channels).astype(np.float64) / 32768, channels
+    samples, _ = sf.read(str(path), dtype="float64", always_2d=True)
+    return samples, samples.shape[1]
 
 
 def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
@@ -96,61 +205,104 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
     samples, channels = _read_pcm(decoded)
     if not len(samples):
         raise WatermarkError("The audio contains no samples.")
-    required = _MARKER_BITS.size * _SYMBOL_SAMPLES
-    if len(samples) < required:
-        samples = np.pad(samples, ((0, required - len(samples)), (0, 0)))
+    mp3 = suffix == ".mp3"
+    rms_fraction = _MP3_AUDIO_RMS_FRACTION if mp3 else _QUIET_AUDIO_RMS_FRACTION
+    sample_bounds = (-1.0, 1.0 - 1 / 32768)
+    attempts = [(_ULTRASONIC_AUDIO_PAIRS, _QUIET_AUDIO_MAX_PEAK)]
+    if mp3:
+        # MP3 decoding can legitimately produce samples above full scale.
+        # Keep those peaks and the source gain, and limit only the marker.
+        source_peak = max(1.0, float(samples.max()), -float(samples.min()))
+        sample_bounds = (-source_peak, source_peak)
+        attempts.extend((
+            (_MP3_RETRY_AUDIO_PAIRS, _QUIET_AUDIO_MAX_PEAK),
+            (_ULTRASONIC_AUDIO_PAIRS[:1], _MP3_RECOVERY_MAX_PEAK),
+        ))
 
-    sine, cosine = _audio_basis()
-    # Remove just the two carrier components in each symbol so an existing
-    # musical tone cannot mask the bit. Reserve headroom before mixing it in.
-    fade = np.ones(_SYMBOL_SAMPLES)
-    ramp = np.linspace(0, 1, 48)
-    fade[:48], fade[-48:] = ramp, ramp[::-1]
-    for index, bit in enumerate(_MARKER_BITS.flat):
-        start = index * _SYMBOL_SAMPLES
-        block = samples[start:start + _SYMBOL_SAMPLES]
-        block *= 0.85
-        for basis in (sine, cosine):
-            block -= basis.T @ (basis @ block) * (2 / _SYMBOL_SAMPLES)
-        block += (0.10 * sine[int(bit)] * fade)[:, None]
+    start, rms = _select_audio_window(samples)
+    stop = start + rms.size * _SYMBOL_SAMPLES
+    original = samples[start:stop]
 
-    marked = target.with_name("marked.wav")
-    with wave.open(str(marked), "wb") as audio:
-        audio.setnchannels(channels)
-        audio.setsampwidth(2)
-        audio.setframerate(_SAMPLE_RATE)
-        audio.writeframes((np.clip(samples, -1, 32767 / 32768) * 32768).astype("<i2").tobytes())
+    cutoff = str(_ULTRASONIC_CUTOFF_HZ)
     codecs = {
-        ".m4a": ["-c:a", "aac", "-b:a", "192k", "-f", "ipod"],
-        ".mp3": ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"],
+        ".m4a": ["-c:a", "aac", "-b:a", "192k", "-cutoff", cutoff, "-f", "ipod"],
+        ".mp3": ["-c:a", "libmp3lame", "-sample_fmt", "fltp",
+                 "-q:a", "0", "-cutoff", cutoff, "-f", "mp3"],
         ".wav": ["-c:a", "pcm_s16le", "-f", "wav"],
     }
-    _run_ffmpeg(["-i", str(marked), "-map", "0:a:0", *codecs[suffix], str(target)])
+    marked = target.with_name("marked.wav")
+    for pairs, limit in attempts:
+        # Build each candidate from the original PCM, including after a failed encode.
+        passage = original.copy()
+        levels = np.minimum(rms * rms_fraction, limit)
+        _mix_quiet_audio_marker(passage, levels, pairs, limit, sample_bounds)
+        sections = (samples[:start], passage, samples[stop:])
+        subtype = "FLOAT" if mp3 else "PCM_16"
+        with sf.SoundFile(str(marked), "w", samplerate=_SAMPLE_RATE, channels=channels,
+                          subtype=subtype) as audio:
+            for section in sections:
+                audio.write(section)
 
+        _run_ffmpeg(["-i", str(marked), "-map", "0:a:0", *codecs[suffix], str(target)])
+        if _audio_has_watermark(target, allow_original=False):
+            return
 
-def _audio_has_watermark(source: Path) -> bool:
-    decoded = source.with_name("detect.wav")
-    _decode_audio(source, decoded, prefix_only=True)
-    samples, _ = _read_pcm(decoded)
-    required = _MARKER_BITS.size * _SYMBOL_SAMPLES
-    if len(samples) < required:
-        return False
-    blocks = samples[:required].mean(axis=1).reshape(-1, _SYMBOL_SAMPLES)
-    sine, cosine = _audio_basis()
-    energy = (blocks @ sine.T) ** 2 + (blocks @ cosine.T) ** 2
-    detected = energy.argmax(axis=1)
-    chosen = energy[np.arange(len(detected)), detected]
-    other = energy[np.arange(len(detected)), 1 - detected]
-    return bool(
-        np.array_equal(detected, _MARKER_BITS.ravel())
-        and np.all(chosen > 4 * other)
-        and np.all(chosen > 1)
+    raise WatermarkError(
+        "The ultrasonic watermark could not be verified in the encoded audio. "
+        "Try a 48 kHz PCM WAV copy of the original or a recording with more headroom."
     )
+
+
+def _has_original_audio_marker(blocks: np.ndarray, bits: np.ndarray) -> bool:
+    symbols = np.arange(bits.size)
+    weights = _audio_weights(blocks[:bits.size], _audio_basis(_ORIGINAL_AUDIO_FREQUENCIES))
+    peaks = np.linalg.norm(weights, axis=-1)
+    chosen = peaks[symbols, bits]
+    other = peaks[symbols, 1 - bits]
+    return bool(np.all(chosen > 2 * other) and np.all(chosen > 2 / _SYMBOL_SAMPLES))
+
+
+def _audio_has_watermark(source: Path, *, allow_original: bool = True) -> bool:
+    decoded = source.with_name("detect.wav")
+    _decode_audio(source, decoded)
+    pairs = _ULTRASONIC_AUDIO_PAIRS + _MP3_RETRY_AUDIO_PAIRS
+    if allow_original:
+        pairs += _PREVIOUS_AUDIO_PAIRS
+    basis = _audio_pair_basis(pairs)
+    bits = _MARKER_BITS.ravel().astype(np.int8)
+    tail = np.empty((0, len(pairs), 2), dtype=np.int8)
+    with sf.SoundFile(str(decoded)) as audio:
+        if audio.frames < bits.size * _SYMBOL_SAMPLES:
+            return False
+        read_size = _AUDIO_SCAN_SYMBOLS * _SYMBOL_SAMPLES
+        for samples in audio.blocks(blocksize=read_size, dtype="float64", always_2d=True):
+            complete = len(samples) // _SYMBOL_SAMPLES
+            if not complete:
+                break
+            blocks = samples[:complete * _SYMBOL_SAMPLES].reshape(complete, _SYMBOL_SAMPLES, -1)
+            mono = blocks.mean(axis=2)
+            if allow_original and not len(tail) and _has_original_audio_marker(mono, bits):
+                return True
+            weights = _audio_weights(mono, basis).reshape(complete, -1, 2, 2)
+            peaks = np.linalg.norm(weights, axis=-1)
+            matches = (peaks > 2 * peaks[..., ::-1]) & (peaks > _QUIET_AUDIO_DETECTION_FLOOR)
+            evidence = np.concatenate((tail, matches.astype(np.int8)))
+            for pair in range(len(pairs)):
+                zeros, ones = evidence[:, pair].T
+                scores = np.correlate(zeros, 1 - bits, mode="valid")
+                scores += np.correlate(ones, bits, mode="valid")
+                if np.any(scores >= _QUIET_AUDIO_MIN_MATCHES):
+                    return True
+
+            # Keep enough evidence to test windows crossing the next read boundary.
+            tail = evidence[1 - bits.size:]
+    return False
 
 
 def watermark_bytes(data: bytes, filename: str) -> bytes:
     """Return marked media bytes, keeping the filename's format.
 
+    Images must be at least 8 by 8 pixels. Audio needs a usable 1.28-second passage.
     Images require at least 64 2-by-2 blocks. Short audio is padded to 1.28 s.
     The caller's data and original file are never modified.
     """
@@ -169,7 +321,7 @@ def watermark_bytes(data: bytes, filename: str) -> bytes:
             else:
                 _watermark_video(source, target, suffix)
             return target.read_bytes()
-    except (OSError, ValueError, wave.Error) as exc:
+    except (OSError, ValueError, sf.SoundFileError) as exc:
         if isinstance(exc, WatermarkError):
             raise
         raise WatermarkError("The uploaded file is invalid or could not be processed.") from exc
@@ -191,7 +343,7 @@ def has_watermark(data: bytes, filename: str) -> bool:
             if suffix in AUDIO_EXTENSIONS:
                 return _audio_has_watermark(source)
             return _video_has_watermark(source)
-    except (OSError, ValueError, wave.Error) as exc:
+    except (OSError, ValueError, sf.SoundFileError) as exc:
         if isinstance(exc, WatermarkError):
             raise
         raise WatermarkError("The file is invalid or could not be decoded.") from exc

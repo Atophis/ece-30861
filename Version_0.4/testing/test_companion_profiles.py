@@ -1,8 +1,8 @@
 """HTTP regressions for explicit profiles, durable selection, and strict checks.
 
 The target and tester run on independent loopback sockets. Profile dispatch
-tests substitute small cases; the two-target regression executes the original
-fifteen-case text contract, including real media uploads and downloads.
+tests substitute small cases. The two-target regression executes the full
+text suite, including real media uploads and downloads.
 """
 
 from contextlib import ExitStack, closing
@@ -19,7 +19,7 @@ import httpx
 
 from system_service.api import create_app as create_system
 from tester_service import api as tester_api
-from tester_service.cases import CASES, download
+from tester_service.cases import CASES, DIAGNOSTIC_CASES, download
 from tester_service.checks import check_health
 from tester_service.client import TargetClient, TargetResponse
 from testing.http_server import serve
@@ -113,8 +113,14 @@ class CompanionProfileHttpTests(unittest.TestCase):
                         self.assertEqual(report["target_url"], target)
                         self.assertEqual(report["profile"], TEXT_PROFILE)
                         self.assertEqual(report["session_id"], session)
-                        self.assertEqual([item["test_id"] for item in report["results"]], [name for name, _ in CASES])
-                        self.assertEqual({item["outcome"] for item in report["results"]}, {"pass"}, report["results"])
+                        results = report["results"]
+                        self.assertEqual([item["test_id"] for item in results], [name for name, _ in CASES])
+                        for item in results:
+                            if item["test_id"] in DIAGNOSTIC_CASES:
+                                self.assertIn(item["outcome"], ("pass", "fail"), item)
+                                self.assertIn("Diagnostic only.", item["message"])
+                            else:
+                                self.assertEqual(item["outcome"], "pass", item)
                         self.assertEqual("model" in report["coverage"], target == first)
                         self.assertEqual(client.post("/test/run", json={"session_id": session}).status_code, 409)
                         reports[session] = report

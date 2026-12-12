@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 from unittest.mock import patch
 
 import imageio_ffmpeg
@@ -365,22 +366,137 @@ class MediaTests(unittest.TestCase):
                     self._ffmpeg([
                         "-f", "lavfi", "-i",
                         f"sine=frequency={frequency}:sample_rate=48000:duration=1.6",
+                        "-af", "adelay=4340:all=1",
                         "-ac", "2", "-c:a", codec, "-f", muxer, source,
                     ])
                     self._roundtrip(source)
 
-    def test_short_audio_is_padded(self):
-        source = self.root / "short.wav"
+    def test_mp3_ultrasonic_retry_handles_hot_and_dense_audio(self):
+        fixtures = (
+            "aevalsrc=0.999*sgn(sin(2*PI*563*t)):s=48000:d=5",
+            "anoisesrc=sample_rate=48000:amplitude=0.85:d=2:color=white:seed=1618",
+        )
+        for index, fixture in enumerate(fixtures):
+            with self.subTest(fixture=fixture):
+                source = self.root / f"hard_to_encode_{index}.mp3"
+                self._ffmpeg([
+                    "-f", "lavfi", "-i", fixture, "-c:a", "libmp3lame", "-b:a", "192k", source,
+                ])
+                pcm = self._ffmpeg([
+                    "-i", source, "-map", "0:a:0", "-ar", "48000", "-f", "f32le", "pipe:1",
+                ])
+                original = np.frombuffer(pcm, dtype="<f4").astype(np.float64)
+                attempts = []
+                run_ffmpeg = wm._run_ffmpeg
+
+                def capture_encode(args):
+                    if "libmp3lame" in args:
+                        prepared, _ = wm._read_pcm(Path(args[1]))
+                        attempts.append(prepared.ravel())
+                    return run_ffmpeg(args)
+
+                with patch.object(wm, "_run_ffmpeg", side_effect=capture_encode):
+                    self._roundtrip(source)
+
+                self.assertTrue(attempts)
+                ceiling = max(1.0, np.max(np.abs(original)))
+                audible = np.fft.rfftfreq(original.size, 1 / 48000) <= 20_000
+                for prepared in attempts:
+                    self.assertLessEqual(np.max(np.abs(prepared)), ceiling)
+                    spectrum = np.fft.rfft(prepared - original)
+                    spectrum[~audible] = 0
+                    residual = np.fft.irfft(spectrum, n=original.size)
+                    self.assertLess(np.sqrt(np.mean(np.square(residual))), 0.00002)
+
+    def test_audio_marker_uses_louder_passage_and_skips_quiet_blocks(self):
+        # A viable softer passage precedes the loudest one, which contains a pause.
+        time = np.arange(48000 * 5) / 48000
+        level = np.select(
+            [(time >= 0.4) & (time < 1.8), (time >= 2.4) & (time < 4.0)],
+            [0.065, 0.24],
+            default=0.003,
+        )
+        pause = (time >= 3.10) & (time < 3.14)
+        level[pause] = 0
+        pcm = (32768 * level * np.sin(2 * np.pi * 440 * time)).astype("<i2")
+        source = self.root / "source.wav"
+        with wave.open(str(source), "wb") as audio:
+            audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            audio.writeframes(pcm.tobytes())
+
+        output = self._roundtrip(source)
+        original, _ = wm._read_pcm(source)
+        marked, _ = wm._read_pcm(output)
+        self.assertEqual(len(marked), len(original))
+        change = (marked - original).ravel()
+        delta = np.abs(change)
+        loud = (time >= 2.4) & (time < 4.0)
+        self.assertTrue(np.any(delta[loud] > 0))
+        self.assertTrue(np.all(delta[~loud | pause] == 0))
+        source_blocks = original.reshape(-1, 960)
+        budget = np.minimum(0.12 * source_blocks.std(axis=1), 0.025)
+        np.testing.assert_array_less(delta.reshape(-1, 960).max(axis=1),
+                                     budget + 1 / 32768)
+        spectrum = np.abs(np.fft.rfft(change)) ** 2
+        frequencies = np.fft.rfftfreq(change.size, 1 / 48000)
+        self.assertLess(spectrum[frequencies <= 20_000].sum(), 0.0001 * spectrum.sum())
+
+    def test_audio_marker_avoids_clipping_distortion(self):
+        source = self.root / "near_full_scale.wav"
         self._ffmpeg([
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=0.08",
-            "-ac", "2", "-c:a", "pcm_s16le", source,
+            "-f", "lavfi", "-i", "aevalsrc=0.99*sin(2*PI*440*t):s=48000:d=1.6",
+            "-c:a", "pcm_s16le", source,
         ])
         output = self._roundtrip(source)
-        pcm = self._ffmpeg([
-            "-i", output, "-map", "0:a:0", "-ar", "48000", "-ac", "2",
-            "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
-        ])
-        self.assertEqual(len(pcm), 61440 * 2 * 2)  # 1.28 s, stereo, 16-bit.
+        original, _ = wm._read_pcm(source)
+        marked, _ = wm._read_pcm(output)
+        change = (marked - original).ravel()
+        energy = np.abs(np.fft.rfft(change)) ** 2
+        frequencies = np.fft.rfftfreq(change.size, 1 / 48000)
+        self.assertLess(energy[frequencies <= 20_000].sum(), 0.0001 * energy.sum())
+
+    def test_audio_marker_suppresses_competing_carriers(self):
+        bits = np.unpackbits(np.frombuffer(bytes.fromhex("a6d35c9e71b48f02"), dtype=np.uint8))
+        pairs = np.array(wm._ULTRASONIC_AUDIO_PAIRS)
+        time = np.arange(960) / 48000
+        competing = np.sin(2 * np.pi * pairs[:, 1 - bits, None] * time).sum(axis=0)
+        base = 0.07 * np.sin(2 * np.pi * 400 * time)
+        pcm = (32768 * (base + 0.00175 * competing)).astype("<i2")
+        source = self.root / "competing.wav"
+        with wave.open(str(source), "wb") as audio:
+            audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            audio.writeframes(pcm.tobytes())
+
+        self._roundtrip(source)
+
+    def test_detection_recognizes_earlier_audio_markers(self):
+        bits = np.unpackbits(np.frombuffer(bytes.fromhex("a6d35c9e71b48f02"), dtype=np.uint8))
+        time = np.arange(960) / 48000
+        for pair in ((1200, 2200), (600, 900), (1050, 1450), (1500, 1850)):
+            with self.subTest(pair=pair):
+                frequencies = np.array(pair)[bits]
+                pcm = (262 * np.sin(2 * np.pi * frequencies[:, None] * time)).astype("<i2")
+                source = self.root / "earlier_marker.wav"
+                with wave.open(str(source), "wb") as output:
+                    output.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+                    output.writeframes(pcm.tobytes())
+                self.assertTrue(detector.detect_watermark_file(source))
+                self.assertFalse(wm._audio_has_watermark(source, allow_original=False))
+
+    def test_audio_marker_requires_a_usable_passage(self):
+        cases = (
+            ("sine=frequency=440:sample_rate=48000:duration=0.08", "at least 1.28 seconds"),
+            ("anullsrc=r=48000:cl=mono", "enough sound"),
+        )
+        for fixture, message in cases:
+            with self.subTest(fixture=fixture):
+                source = self.root / "unusable.wav"
+                output = self.root / "unusable_marked.wav"
+                self._ffmpeg(["-f", "lavfi", "-i", fixture, "-t", "2", "-c:a", "pcm_s16le", source])
+                with self.assertRaisesRegex(wm.WatermarkError, message):
+                    wm.watermark_file(source, output)
+                self.assertFalse(output.exists())
+                self.assertFalse(detector.detect_watermark_file(source))
 
     def test_invalid_audio_and_video_are_errors(self):
         for suffix in (".wav", ".mp4"):
