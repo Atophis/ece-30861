@@ -1,8 +1,8 @@
 """Basic content watermarks for one image, audio clip, or video at a time.
 
 Images/video receive an opaque binary pattern in the top-left corner. Audio
-receives a quiet 64-bit tone sequence mixed into its first 1.28 seconds; shorter
-audio is padded to fit. The marks are removable and may be visible or audible.
+receives a quiet 64-bit tone sequence in a loud enough 1.28-second passage.
+The marks are removable and may be visible or audible.
 
 Install requirements.txt, then use watermark_bytes(data, filename) from Flask,
 or run: python watermark.py input.mp3 output.mp3
@@ -39,7 +39,9 @@ _SAMPLE_RATE = 48000
 _SYMBOL_SAMPLES = 960  # 20 ms per bit, 1.28 seconds for all 64 bits.
 _ORIGINAL_AUDIO_FREQUENCIES = (1200, 2200)
 _QUIET_AUDIO_PAIRS = ((600, 900), (1050, 1450), (1500, 1850))
-_QUIET_AUDIO_MIN_PEAK = 0.0025
+_QUIET_AUDIO_MIN_RMS = 0.025
+_QUIET_AUDIO_MIN_ACTIVE_SYMBOLS = 60
+_AUDIO_SCAN_SYMBOLS = 256
 _QUIET_AUDIO_MAX_PEAK = 0.025
 _QUIET_AUDIO_RMS_FRACTION = 0.06
 _QUIET_AUDIO_MIN_MATCHES = 56
@@ -90,36 +92,65 @@ def _quiet_audio_basis() -> np.ndarray:
     return _audio_basis(frequencies)
 
 
-def _mix_quiet_audio_marker(samples: np.ndarray) -> None:
+def _select_audio_window(samples: np.ndarray) -> tuple[int, np.ndarray]:
+    symbols = _MARKER_BITS.size
+    complete_blocks = len(samples) // _SYMBOL_SAMPLES
+    if complete_blocks < symbols:
+        raise WatermarkError("The audio watermark needs at least 1.28 seconds of audio.")
+
+    blocks = samples[:complete_blocks * _SYMBOL_SAMPLES].reshape(
+        complete_blocks, _SYMBOL_SAMPLES, -1
+    )
+    rms = np.empty(complete_blocks)
+    for first in range(0, complete_blocks, _AUDIO_SCAN_SYMBOLS):
+        batch = blocks[first:first + _AUDIO_SCAN_SYMBOLS]
+        # Measure the audio per channel so DC and stereo cancellation do not
+        # inflate or hide the level of the source.
+        rms[first:first + len(batch)] = np.sqrt(np.var(batch, axis=1).mean(axis=1))
+
+    active = rms >= _QUIET_AUDIO_MIN_RMS
+    window = np.ones(symbols, dtype=np.int8)
+    count = np.convolve(active.astype(np.int8), window, mode="valid")
+    masked_rms = np.where(active, rms, 0)
+    total = np.convolve(masked_rms, window, mode="valid")
+    eligible = count >= _QUIET_AUDIO_MIN_ACTIVE_SYMBOLS
+    if not np.any(eligible):
+        raise WatermarkError("The audio has no 1.28-second passage with enough sound to mask the watermark.")
+    start = int(np.argmax(np.where(eligible, total, -np.inf)))
+
+    levels = np.minimum(
+        masked_rms[start:start + symbols] * _QUIET_AUDIO_RMS_FRACTION, _QUIET_AUDIO_MAX_PEAK
+    )
+    return start * _SYMBOL_SAMPLES, levels
+
+
+def _mix_quiet_audio_marker(samples: np.ndarray, levels: np.ndarray) -> None:
     bits = _MARKER_BITS.ravel()
     symbols = np.arange(bits.size)
-    blocks = samples[:bits.size * _SYMBOL_SAMPLES].reshape(bits.size, _SYMBOL_SAMPLES, -1)
+    blocks = samples.reshape(bits.size, _SYMBOL_SAMPLES, -1)
     basis = _quiet_audio_basis()
     weights = _audio_weights(blocks.mean(axis=2), basis).reshape(bits.size, -1, 2, 2)
     peaks = np.linalg.norm(weights, axis=-1)
     chosen = peaks[symbols, :, bits]
     other = peaks[symbols, :, 1 - bits]
 
-    # Scale with local audio after excluding DC. Choose the carrier pair that
-    # requires the smallest combined boost and suppression.
-    centered = blocks - blocks.mean(axis=1, keepdims=True)
-    rms = np.sqrt(np.mean(np.square(centered), axis=(1, 2)))
-    target = np.clip(
-        rms * _QUIET_AUDIO_RMS_FRACTION, _QUIET_AUDIO_MIN_PEAK, _QUIET_AUDIO_MAX_PEAK
-    )[:, None]
+    # Choose the pair that requires the smallest correction in active blocks.
+    target = levels[:, None]
     boost = np.maximum(target - chosen, 0)
     suppress = np.maximum(other - 0.2 * np.maximum(target, chosen), 0)
-    pair = np.argmin(np.mean(np.square(boost) + np.square(suppress), axis=0))
+    active = levels > 0
+    pair = np.argmin(np.sum(np.square(boost[active]) + np.square(suppress[active]), axis=0))
 
-    # Use the existing carrier phase to reinforce or cancel it with a small
-    # correction. The two adjustments share one peak budget per symbol.
+    # Reinforce the chosen carrier at its existing phase. Reserve as much
+    # correction for suppressing the other carrier, within the global cap.
     pair_weights = weights[:, pair]
     pair_peaks = peaks[:, pair, :, None]
     phases = np.zeros_like(pair_weights)
     phases[:, :, 0] = 1
     np.divide(pair_weights, pair_peaks, out=phases, where=pair_peaks > 0)
     boost = boost[:, pair]
-    suppress = np.minimum(suppress[:, pair], _QUIET_AUDIO_MAX_PEAK - boost)
+    correction_limit = np.minimum(2 * levels, _QUIET_AUDIO_MAX_PEAK)
+    suppress = np.minimum(suppress[:, pair], correction_limit - boost)
     phases[symbols, bits] *= boost[:, None]
     phases[symbols, 1 - bits] *= -suppress[:, None]
     pair_basis = basis[2 * pair:2 * pair + 2].reshape(4, _SYMBOL_SAMPLES)
@@ -132,11 +163,9 @@ def _mix_quiet_audio_marker(samples: np.ndarray) -> None:
     blocks += (correction * fade)[..., None]
 
 
-def _decode_audio(source: Path, target: Path, *, prefix_only: bool = False) -> None:
-    args = ["-i", str(source), "-map", "0:a:0", "-vn"]
-    if prefix_only:
-        args += ["-t", "1.28"]
-    _run_ffmpeg(args + ["-ar", str(_SAMPLE_RATE), "-c:a", "pcm_s16le", str(target)])
+def _decode_audio(source: Path, target: Path) -> None:
+    _run_ffmpeg(["-i", str(source), "-map", "0:a:0", "-vn",
+                 "-ar", str(_SAMPLE_RATE), "-c:a", "pcm_s16le", str(target)])
 
 
 def _read_pcm(path: Path) -> tuple[np.ndarray, int]:
@@ -152,11 +181,9 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
     samples, channels = _read_pcm(decoded)
     if not len(samples):
         raise WatermarkError("The audio contains no samples.")
-    required = _MARKER_BITS.size * _SYMBOL_SAMPLES
-    if len(samples) < required:
-        samples = np.pad(samples, ((0, required - len(samples)), (0, 0)))
-
-    _mix_quiet_audio_marker(samples)
+    start, levels = _select_audio_window(samples)
+    stop = start + levels.size * _SYMBOL_SAMPLES
+    _mix_quiet_audio_marker(samples[start:stop], levels)
 
     marked = target.with_name("marked.wav")
     with wave.open(str(marked), "wb") as audio:
@@ -174,37 +201,54 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
         raise WatermarkError("The quiet audio watermark could not be verified in the encoded file.")
 
 
-def _audio_has_watermark(source: Path, *, allow_original: bool = True) -> bool:
-    decoded = source.with_name("detect.wav")
-    _decode_audio(source, decoded, prefix_only=True)
-    samples, _ = _read_pcm(decoded)
-    required = _MARKER_BITS.size * _SYMBOL_SAMPLES
-    if len(samples) < required:
-        return False
-    blocks = samples[:required].mean(axis=1).reshape(-1, _SYMBOL_SAMPLES)
-    bits = _MARKER_BITS.ravel()
+def _has_original_audio_marker(blocks: np.ndarray, bits: np.ndarray) -> bool:
     symbols = np.arange(bits.size)
-    weights = _audio_weights(blocks, _quiet_audio_basis()).reshape(bits.size, -1, 2, 2)
-    peaks = np.linalg.norm(weights, axis=-1)
-    chosen = peaks[symbols, :, bits]
-    other = peaks[symbols, :, 1 - bits]
-    matches = (chosen > 2 * other) & (chosen > _QUIET_AUDIO_DETECTION_FLOOR)
-    if np.any(np.count_nonzero(matches, axis=0) >= _QUIET_AUDIO_MIN_MATCHES):
-        return True
-
-    if not allow_original:
-        return False
-    weights = _audio_weights(blocks, _audio_basis(_ORIGINAL_AUDIO_FREQUENCIES))
+    weights = _audio_weights(blocks[:bits.size], _audio_basis(_ORIGINAL_AUDIO_FREQUENCIES))
     peaks = np.linalg.norm(weights, axis=-1)
     chosen = peaks[symbols, bits]
     other = peaks[symbols, 1 - bits]
     return bool(np.all(chosen > 2 * other) and np.all(chosen > 2 / _SYMBOL_SAMPLES))
 
 
+def _audio_has_watermark(source: Path, *, allow_original: bool = True) -> bool:
+    decoded = source.with_name("detect.wav")
+    _decode_audio(source, decoded)
+    basis = _quiet_audio_basis()
+    bits = _MARKER_BITS.ravel().astype(np.int8)
+    tail = np.empty((0, len(_QUIET_AUDIO_PAIRS), 2), dtype=np.int8)
+    with wave.open(str(decoded), "rb") as audio:
+        if audio.getnframes() < bits.size * _SYMBOL_SAMPLES:
+            return False
+        block_size = _SYMBOL_SAMPLES * audio.getnchannels()
+        while pcm := audio.readframes(_AUDIO_SCAN_SYMBOLS * _SYMBOL_SAMPLES):
+            samples = np.frombuffer(pcm, dtype="<i2")
+            complete = len(samples) // block_size
+            if not complete:
+                break
+            blocks = samples[:complete * block_size].reshape(complete, _SYMBOL_SAMPLES, -1)
+            mono = blocks.mean(axis=2) / 32768
+            if allow_original and not len(tail) and _has_original_audio_marker(mono, bits):
+                return True
+            weights = _audio_weights(mono, basis).reshape(complete, -1, 2, 2)
+            peaks = np.linalg.norm(weights, axis=-1)
+            matches = (peaks > 2 * peaks[..., ::-1]) & (peaks > _QUIET_AUDIO_DETECTION_FLOOR)
+            evidence = np.concatenate((tail, matches.astype(np.int8)))
+            for pair in range(len(_QUIET_AUDIO_PAIRS)):
+                zeros, ones = evidence[:, pair].T
+                scores = np.correlate(zeros, 1 - bits, mode="valid")
+                scores += np.correlate(ones, bits, mode="valid")
+                if np.any(scores >= _QUIET_AUDIO_MIN_MATCHES):
+                    return True
+
+            # Keep enough evidence to test windows crossing the next read boundary.
+            tail = evidence[1 - bits.size:]
+    return False
+
+
 def watermark_bytes(data: bytes, filename: str) -> bytes:
     """Return marked media bytes, keeping the filename's format.
 
-    Images must be at least 8 by 8 pixels. Short audio is padded to 1.28 s.
+    Images must be at least 8 by 8 pixels. Audio needs a usable 1.28-second passage.
     The caller's data and original file are never modified.
     """
     suffix = _suffix(filename)

@@ -199,8 +199,8 @@ damaged or non-media contents valid.
 | MPEG-2 video | `.mpg`, `.mpeg`, `.mpeg2`, `.mpeg-2`, `.m2v` |
 
 Images and video must be at least 8 by 8 pixels to receive the visual marker.
-Animated PNG inputs are treated as still images. Audio shorter than 1.28 seconds
-is padded so the entire marker fits.
+Animated PNG inputs are treated as still images. Audio needs a 1.28-second
+passage with enough sound to cover the marker.
 
 ## Using the website
 
@@ -365,14 +365,17 @@ outside the marker. JPEG output uses quality 95 with chroma subsampling disabled
 Detection tries each cell size, requires at least 62 of 64 matching bits, and
 checks that the white and black cells have sufficient brightness contrast.
 
-**Audio.** FFmpeg decodes the input to 48 kHz, 16-bit PCM. The marker uses
-64 symbols of 20 ms each in the first 1.28 seconds. The encoder chooses the
-carrier pair that needs the smallest adjustments from 600/900, 1050/1450, and
-1500/1850 Hz. The target follows the local audio level and the carrier
-correction is capped at 2.5% of full scale. Detection checks all three pairs
-for at least 56 matching symbols and also recognizes the original 1200/2200 Hz
-marker. The encoder verifies the mark after re-encoding as AAC for M4A, MP3 for
-MP3, or 16-bit PCM for WAV. If verification fails, it reports an error.
+**Audio.** FFmpeg decodes the input to 48 kHz, 16-bit PCM. The encoder chooses
+the loudest 1.28-second window with at least 60 of its 64 blocks above the
+0.025 RMS threshold (about −32 dBFS). Quiet blocks receive no marker. The
+carrier target is 6% of each active 20 ms block's RMS. The total correction
+is capped at 12% of its RMS and 2.5% of full scale. The encoder chooses the
+pair requiring the least correction
+from 600/900, 1050/1450, and 1500/1850 Hz. Detection searches the recording on
+the 20 ms grid for at least 56 matching symbols at one pair and recognizes
+the original 1200/2200 Hz opening marker. The encoder verifies the mark
+after re-encoding as AAC for M4A, MP3 for MP3, or 16-bit PCM for WAV. It
+reports an error if no passage qualifies or verification fails.
 
 **Video.** FFmpeg draws the visual grid on every frame. Detection checks the
 decoded first frame. Processing selects the first video stream and, when

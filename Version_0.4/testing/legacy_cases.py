@@ -356,27 +356,53 @@ class MediaTests(unittest.TestCase):
                     self._ffmpeg([
                         "-f", "lavfi", "-i",
                         f"sine=frequency={frequency}:sample_rate=48000:duration=1.6",
+                        "-af", "adelay=4340:all=1",
                         "-ac", "2", "-c:a", codec, "-f", muxer, source,
                     ])
                     self._roundtrip(source)
 
-    def test_quiet_audio_marker_limits_pcm_change(self):
-        prefix_frames = 61440
-        for fixture, limit in (
-            ("anullsrc=r=48000:cl=mono", 0.0025),
-            ("aevalsrc=0.25*sin(2*PI*1200*t)+0.15*sin(2*PI*2200*t):s=48000", 0.025),
-        ):
-            with self.subTest(fixture=fixture):
-                source = self.root / "source.wav"
-                self._ffmpeg([
-                    "-f", "lavfi", "-i", fixture, "-t", "1.6", "-c:a", "pcm_s16le", source,
-                ])
-                output = self._roundtrip(source)
-                original, _ = wm._read_pcm(source)
-                marked, _ = wm._read_pcm(output)
-                delta = np.abs(marked - original)
-                self.assertLessEqual(np.max(delta[:prefix_frames]), limit + 1 / 32768)
-                np.testing.assert_array_equal(marked[prefix_frames:], original[prefix_frames:])
+    def test_audio_marker_uses_louder_passage_and_skips_quiet_blocks(self):
+        # A viable softer passage precedes the loudest one, which contains a pause.
+        time = np.arange(48000 * 5) / 48000
+        level = np.select(
+            [(time >= 0.4) & (time < 1.8), (time >= 2.4) & (time < 4.0)],
+            [0.065, 0.24],
+            default=0.003,
+        )
+        pause = (time >= 3.10) & (time < 3.14)
+        level[pause] = 0
+        pcm = (32768 * level * np.sin(2 * np.pi * 440 * time)).astype("<i2")
+        source = self.root / "source.wav"
+        with wave.open(str(source), "wb") as audio:
+            audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            audio.writeframes(pcm.tobytes())
+
+        output = self._roundtrip(source)
+        original, _ = wm._read_pcm(source)
+        marked, _ = wm._read_pcm(output)
+        self.assertEqual(len(marked), len(original))
+        delta = np.abs(marked - original).ravel()
+        loud = (time >= 2.4) & (time < 4.0)
+        self.assertTrue(np.any(delta[loud] > 0))
+        self.assertTrue(np.all(delta[~loud | pause] == 0))
+        source_blocks = original.reshape(-1, 960)
+        budget = np.minimum(0.12 * source_blocks.std(axis=1), 0.025)
+        np.testing.assert_array_less(delta.reshape(-1, 960).max(axis=1),
+                                     budget + 1 / 32768)
+
+    def test_audio_marker_suppresses_competing_carriers(self):
+        bits = np.unpackbits(np.frombuffer(bytes.fromhex("a6d35c9e71b48f02"), dtype=np.uint8))
+        pairs = np.array([(600, 900), (1050, 1450), (1500, 1850)])
+        time = np.arange(960) / 48000
+        competing = np.sin(2 * np.pi * pairs[:, 1 - bits, None] * time).sum(axis=0)
+        base = 0.07 * np.sin(2 * np.pi * 400 * time)
+        pcm = (32768 * (base + 0.00175 * competing)).astype("<i2")
+        source = self.root / "competing.wav"
+        with wave.open(str(source), "wb") as audio:
+            audio.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            audio.writeframes(pcm.tobytes())
+
+        self._roundtrip(source)
 
     def test_detection_recognizes_original_audio_marker(self):
         bits = np.unpackbits(np.frombuffer(bytes.fromhex("a6d35c9e71b48f02"), dtype=np.uint8))
@@ -389,18 +415,20 @@ class MediaTests(unittest.TestCase):
             output.writeframes(pcm.tobytes())
         self.assertTrue(detector.detect_watermark_file(source))
 
-    def test_short_audio_is_padded(self):
-        source = self.root / "short.wav"
-        self._ffmpeg([
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=0.08",
-            "-ac", "2", "-c:a", "pcm_s16le", source,
-        ])
-        output = self._roundtrip(source)
-        pcm = self._ffmpeg([
-            "-i", output, "-map", "0:a:0", "-ar", "48000", "-ac", "2",
-            "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
-        ])
-        self.assertEqual(len(pcm), 61440 * 2 * 2)  # 1.28 s, stereo, 16-bit.
+    def test_audio_marker_requires_a_usable_passage(self):
+        cases = (
+            ("sine=frequency=440:sample_rate=48000:duration=0.08", "at least 1.28 seconds"),
+            ("anullsrc=r=48000:cl=mono", "enough sound"),
+        )
+        for fixture, message in cases:
+            with self.subTest(fixture=fixture):
+                source = self.root / "unusable.wav"
+                output = self.root / "unusable_marked.wav"
+                self._ffmpeg(["-f", "lavfi", "-i", fixture, "-t", "2", "-c:a", "pcm_s16le", source])
+                with self.assertRaisesRegex(wm.WatermarkError, message):
+                    wm.watermark_file(source, output)
+                self.assertFalse(output.exists())
+                self.assertFalse(detector.detect_watermark_file(source))
 
     def test_invalid_audio_and_video_are_errors(self):
         for suffix in (".wav", ".mp4"):

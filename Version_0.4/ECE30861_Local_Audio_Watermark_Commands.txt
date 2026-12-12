@@ -33,8 +33,9 @@ $fhCheck = 'C:\path\to\my recording.fh-marked.wav'
 
 # Legacy marker for WAV, MP3, or M4A, including clips under 30 seconds
 # Keep the input and output extensions the same. Start from your original audio.
-# The quieter marker occupies the first 1.28 seconds and may be audible in silence.
-# Shorter clips are padded. The encoder checks the mark after re-encoding.
+# The encoder looks for a 1.28-second passage with enough sound and leaves
+# quiet blocks alone. The detector searches the recording for the marker.
+# If no passage qualifies or the mark fails verification, no copy is written.
 $legacyInput = 'C:\path\to\my clip.mp3'
 $legacyOutput = 'C:\path\to\my clip.legacy-marked.mp3'
 & $py .\watermark.py $legacyInput $legacyOutput

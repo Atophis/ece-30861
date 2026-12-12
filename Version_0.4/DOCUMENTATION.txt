@@ -320,16 +320,18 @@ Images:
     minor compression damage.
 
 Audio:
-    The 64 bits are mixed into the first 1.28 seconds as 20-millisecond symbols.
-    Processing uses 48 kHz, 16-bit PCM. The encoder selects a pair from 600/900,
-    1050/1450, and 1500/1850 Hz based on the audio in the opening. It adjusts
-    the two carriers with a total peak correction capped at 2.5% of full scale.
-    Short clips are padded to fit the sequence. The result is re-encoded and
-    checked for the quiet marker before it is returned.
+    Processing uses 48 kHz, 16-bit PCM. The encoder chooses the loudest
+    1.28-second window with at least 60 of its 64 blocks at or above 0.025 RMS.
+    It skips quieter blocks. In each active 20-millisecond block, the carrier
+    target is 6% of RMS and the total correction is limited to 12% of RMS and
+    2.5% of full scale. It uses the carrier pair requiring the least correction
+    from 600/900, 1050/1450, and
+    1500/1850 Hz. It verifies the re-encoded marker before returning the file.
+    If no window qualifies or the marker fails verification, it reports an error.
 
-    Detection decodes the first 1.28 seconds, averages the channels, and checks
-    for at least 56 matches at one of the new carrier pairs. It also recognizes
-    files with the original 1200/2200 Hz marker and its 64-symbol check.
+    Detection averages the decoded channels and searches the 20-millisecond
+    grid for at least 56 matches at one carrier pair. It also recognizes the
+    original 1200/2200 Hz opening marker and its 64-symbol check.
 
 Video:
     The image pattern is drawn on every frame. Detection checks only the first
@@ -392,7 +394,7 @@ Run from the project folder after installing requirements.txt:
 
 The default full run covers all 14 accepted extensions, original-negative and
 marked-positive detection, bytes/file APIs, unchanged original files, PNG
-transparency, JPEG recompression, short-audio padding, video frames and optional
+transparency, JPEG recompression, audio placement, video frames and optional
 audio, web navigation, watermark downloads, detection redirects, invalid uploads,
 command-line behavior, and upload limits.
 
