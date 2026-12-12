@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block page_title %}Watermark Mode | AI Watermarking{% endblock %}
+{% block head_extra %}
+    <script defer src="{{ url_for('static', filename='watermark-progress.js') }}"></script>
+{% endblock %}
+{% block content %}
+<section class="panel panel--intro">
+    <h2>AI Watermarking Tool</h2>
+    <p class="mode-label">Watermark mode</p>
+    <p>This open-source software is intended as a tool to assist with the labeling and identification of Generative AI outputs.</p>
+    <p>Supported file types are listed below:</p>
+    <div class="button-row">
+        <a><span class="brand-mark-light">Image - png, jpeg</span></a>
+        <a><span class="brand-mark-light">Audio - m4a, mp3, wav</span></a>
+        <a><span class="brand-mark-light">Video - mp4, avi, mov, mpeg-2</span></a>
+    </div>
+</section>
+<section class="panel">
+    <form id="watermark-form" action="{{ url_for('submitFile') }}" method="POST"
+          enctype="multipart/form-data"
+          data-status-url="{{ url_for('watermark_status', job_id='0' * 32) }}">
+        <div class="field">
+            <label for="user-file">Choose a file to watermark:</label>
+            <input type="file" id="user-file" name="user-file" required>
+        </div>
+        <button type="submit" class="button">Add watermark</button>
+    </form>
+    <div id="watermark-progress" class="watermark-progress" hidden>
+        <div class="watermark-progress__heading">
+            <label id="watermark-progress-label" for="watermark-progress-bar">Watermark progress</label>
+            <span id="watermark-progress-percent" aria-hidden="true"></span>
+        </div>
+        <progress id="watermark-progress-bar" max="100"></progress>
+        <p id="watermark-progress-message"></p>
+    </div>
+    <p id="watermark-announcement" class="watermark-announcement" role="status"></p>
+    <p id="watermark-error" class="watermark-error" role="alert"></p>
+    <div id="watermark-result" class="watermark-result" hidden>
+        <a id="watermark-download" class="button" download>Download watermarked file</a>
+    </div>
+</section>
+{% endblock %}

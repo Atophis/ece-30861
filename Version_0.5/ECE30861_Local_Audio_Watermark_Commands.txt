@@ -1,0 +1,67 @@
+# Version_0.4 local audio watermarking
+# Paste the commands for the steps you need into PowerShell in VS Code.
+# Replace the example file paths. Use an existing folder and a new filename
+# for each output. Detection takes just the file to check.
+
+# Setup for this PowerShell session
+Set-Location -LiteralPath 'C:\Users\PNF40\.vscode\ece-30861\Version_0.4'
+$py = 'C:\Users\PNF40\AppData\Local\Python\pythoncore-3.14-64\python.exe'
+& $py -c 'import numpy, soundfile, imageio_ffmpeg; from PIL import Image'
+
+# If the imports fail, run this setup block once. If your Python is installed
+# elsewhere, set $py above to the path to your Python executable first.
+# On later sessions, set $py to the .venv executable if you used this block.
+& $py -m venv .venv
+$py = '.\.venv\Scripts\python.exe'
+& $py -m pip install 'numpy>=1.24' 'soundfile>=0.13,<1' 'imageio-ffmpeg>=0.6.0' 'Pillow>=10.0'
+
+# FH-v1 for WAV or FLAC
+# Use at least 30.000 seconds of mono or stereo 16- or 24-bit PCM at 44.1 or
+# 48 kHz. Input and output can each be .wav or .flac.
+$fhInput = 'C:\path\to\my recording.wav'
+$fhOutput = 'C:\path\to\my recording.fh-marked.wav'
+& $py -m audio_fh encode $fhInput $fhOutput --verify
+# "output_published": true means the marked file was saved after verification.
+# If encoding fails, read "error_code" and "explanation" in the JSON report.
+
+# Detect FH-v1 in any supported file or excerpt of at least 30 seconds.
+# Use the output path above for a round trip or set this to another file.
+$fhCheck = 'C:\path\to\my recording.fh-marked.wav'
+& $py -m audio_fh detect $fhCheck
+# Read "status". MARKER_DETECTED means a match. MARKER_NOT_FOUND means the
+# search found no match. For INCONCLUSIVE, read "explanation".
+
+# Legacy marker for WAV, MP3, or M4A, including clips under 30 seconds
+# Keep the input and output extensions the same. Start from your original audio.
+# The encoder places an ultrasonic marker (21.1 to 22.8 kHz) in a usable
+# 1.28-second passage and leaves quiet blocks alone. The detector searches
+# the recording. MP3 can retry with different ultrasonic settings while
+# keeping source gain at unity. If verification fails, no copy is written.
+# Keep the marked file in its saved format. Later compression, filtering,
+# or downsampling can remove the mark. WAV avoids lossy encoding.
+$legacyInput = 'C:\path\to\my clip.wav'
+$legacyOutput = 'C:\path\to\my clip.legacy-marked.wav'
+& $py .\watermark.py $legacyInput $legacyOutput
+# Look for "Watermarked file saved to" followed by your output path.
+
+# Detect the legacy marker in one WAV, MP3, or M4A file.
+$legacyCheck = 'C:\path\to\my clip.legacy-marked.wav'
+& $py .\detection.py $legacyCheck
+# Read "Watermark found" or "No watermark found". Either result exits with 0.
+
+# Optional legacy conversion if MP3 or M4A fails verification
+# Run this on the original. Use the new WAV as $legacyInput and specify a
+# separate .wav path for $legacyOutput above.
+$legacyOriginal = 'C:\path\to\my clip.mp3'
+$legacyWav = 'C:\path\to\my clip.legacy-input.wav'
+$ffmpeg = & $py -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'
+& $ffmpeg -nostdin -hide_banner -loglevel error -n -i $legacyOriginal -map '0:a:0' -ar 48000 -c:a pcm_s16le $legacyWav
+
+# Optional conversion before FH-v1 encoding
+# Use this for an MP3, M4A, or other input that FFmpeg can decode when you
+# want an FH-v1 mark. Set $fhInput above to the converted WAV path.
+# The converted recording still needs to be at least 30 seconds.
+$original = 'C:\path\to\my recording.mp3'
+$fhReadyWav = 'C:\path\to\my recording.fh-input.wav'
+$ffmpeg = & $py -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'
+& $ffmpeg -nostdin -hide_banner -loglevel error -n -i $original -map '0:a:0' -ar 48000 -ac 2 -c:a pcm_s16le $fhReadyWav
