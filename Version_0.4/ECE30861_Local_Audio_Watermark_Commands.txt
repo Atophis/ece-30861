@@ -33,18 +33,29 @@ $fhCheck = 'C:\path\to\my recording.fh-marked.wav'
 
 # Legacy marker for WAV, MP3, or M4A, including clips under 30 seconds
 # Keep the input and output extensions the same. Start from your original audio.
-# The encoder looks for a 1.28-second passage with enough sound and leaves
-# quiet blocks alone. The detector searches the recording for the marker.
-# If no passage qualifies or the mark fails verification, no copy is written.
-$legacyInput = 'C:\path\to\my clip.mp3'
-$legacyOutput = 'C:\path\to\my clip.legacy-marked.mp3'
+# The encoder places an ultrasonic marker (21.1 to 22.8 kHz) in a usable
+# 1.28-second passage and leaves quiet blocks alone. The detector searches
+# the recording. MP3 can retry with different ultrasonic settings while
+# keeping source gain at unity. If verification fails, no copy is written.
+# Keep the marked file in its saved format. Later compression, filtering,
+# or downsampling can remove the mark. WAV avoids lossy encoding.
+$legacyInput = 'C:\path\to\my clip.wav'
+$legacyOutput = 'C:\path\to\my clip.legacy-marked.wav'
 & $py .\watermark.py $legacyInput $legacyOutput
 # Look for "Watermarked file saved to" followed by your output path.
 
 # Detect the legacy marker in one WAV, MP3, or M4A file.
-$legacyCheck = 'C:\path\to\my clip.legacy-marked.mp3'
+$legacyCheck = 'C:\path\to\my clip.legacy-marked.wav'
 & $py .\detection.py $legacyCheck
 # Read "Watermark found" or "No watermark found". Either result exits with 0.
+
+# Optional legacy conversion if MP3 or M4A fails verification
+# Run this on the original. Use the new WAV as $legacyInput and specify a
+# separate .wav path for $legacyOutput above.
+$legacyOriginal = 'C:\path\to\my clip.mp3'
+$legacyWav = 'C:\path\to\my clip.legacy-input.wav'
+$ffmpeg = & $py -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'
+& $ffmpeg -nostdin -hide_banner -loglevel error -n -i $legacyOriginal -map '0:a:0' -ar 48000 -c:a pcm_s16le $legacyWav
 
 # Optional conversion before FH-v1 encoding
 # Use this for an MP3, M4A, or other input that FFmpeg can decode when you

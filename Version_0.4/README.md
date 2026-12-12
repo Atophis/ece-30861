@@ -365,17 +365,28 @@ outside the marker. JPEG output uses quality 95 with chroma subsampling disabled
 Detection tries each cell size, requires at least 62 of 64 matching bits, and
 checks that the white and black cells have sufficient brightness contrast.
 
-**Audio.** FFmpeg decodes the input to 48 kHz, 16-bit PCM. The encoder chooses
-the loudest 1.28-second window with at least 60 of its 64 blocks above the
-0.025 RMS threshold (about −32 dBFS). Quiet blocks receive no marker. The
-carrier target is 6% of each active 20 ms block's RMS. The total correction
-is capped at 12% of its RMS and 2.5% of full scale. The encoder chooses the
-pair requiring the least correction
-from 600/900, 1050/1450, and 1500/1850 Hz. Detection searches the recording on
-the 20 ms grid for at least 56 matching symbols at one pair and recognizes
-the original 1200/2200 Hz opening marker. The encoder verifies the mark
-after re-encoding as AAC for M4A, MP3 for MP3, or 16-bit PCM for WAV. It
-reports an error if no passage qualifies or verification fails.
+**Audio.** FFmpeg decodes the input to 48 kHz PCM. MP3 uses floating-point
+PCM to preserve decoded peaks. The encoder chooses
+the loudest 1.28-second window with at least 60 of its 64 blocks at or above
+0.025 RMS (about −32 dBFS) and skips quieter blocks. It selects the carrier
+pair requiring the least correction from 22.0/22.8, 21.1/21.95, and 21.7/22.2 kHz.
+The target is 6% of each active 20 ms block's RMS for WAV and M4A and 12% for
+MP3. Carrier boost and suppression together are capped at twice the target
+and 2.5% of full scale. When a source is close to clipping, the encoder
+scales the whole marker symbol to fit the available headroom.
+
+Detection searches the recording on the 20 ms grid for at least 56 matching
+symbols and still recognizes the earlier low-frequency marks. WAV uses
+16-bit PCM. AAC/M4A and high-quality VBR MP3 use a 23.5 kHz encoder cutoff.
+If the first MP3 encode fails verification, it retries at 21.3/21.9 kHz.
+A final MP3 attempt uses 22.0/22.8 kHz with a 4.5% ultrasonic peak cap. The
+encoder limits the marker to the source's available peak range in every
+attempt and passes the original audio through at unity gain. The encoder
+verifies the ultrasonic mark before saving the output and reports an error
+if no passage qualifies or verification fails. Subsequent
+lossy encoding, low-pass filtering, or downsampling can remove the mark.
+For an archival copy or if the MP3 or M4A export fails verification, try a
+48 kHz PCM WAV copy of the original.
 
 **Video.** FFmpeg draws the visual grid on every frame. Detection checks the
 decoded first frame. Processing selects the first video stream and, when
