@@ -8,7 +8,7 @@ PROFILE_SETTINGS = {
     "text-v1": {
         "run_seconds": RUN_SECONDS,
         "call_seconds": CALL_SECONDS,
-        "description": "The optional-text YAML suite with fifteen cases, including five shared robustness checks.",
+        "description": "The optional-text YAML suite with seventeen cases, including five shared robustness checks.",
     },
     "companion-survey-v1": {
         "run_seconds": 120,

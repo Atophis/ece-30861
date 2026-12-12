@@ -10,8 +10,9 @@ See [companion commands and live results](docs/companion-verification/README.md)
 for Windows and Unix examples, contract differences, and deployment settings.
 The source changes have not been deployed to AWS.
 
-Both tester profiles now run fifteen cases, including five shared upload and
-download checks. See [PC startup commands](docs/companion-verification/PC-STARTUP.md)
+The `text-v1` profile runs seventeen cases and `companion-survey-v1` runs
+fifteen. Both include five shared upload and download checks. See
+[PC startup commands](docs/companion-verification/PC-STARTUP.md)
 for PowerShell and Unix setup, foreground startup, and commands for both hosted
 systems. Launcher scripts are available in `scripts/`.
 

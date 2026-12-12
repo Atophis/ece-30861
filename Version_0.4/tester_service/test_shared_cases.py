@@ -103,10 +103,10 @@ class SharedCaseTests(unittest.TestCase):
         )
         for profile, cases in PROFILES:
             with self.subTest(profile=profile):
+                text_only = ("file-type-mismatch", "watermark-persistence") if profile == "text-v1" else ()
                 ids = tuple(name for name, _ in cases)
-                self.assertEqual(ids, expected_first_ten + SHARED_IDS)
-                self.assertEqual(len(ids), 15)
-                self.assertEqual(len(set(ids)), 15)
+                self.assertEqual(ids, expected_first_ten + text_only + SHARED_IDS)
+                self.assertEqual(len(set(ids)), len(ids))
 
     def assert_invalid_fixture(self, case_id, kwargs):
         if case_id == "multiple-files":
