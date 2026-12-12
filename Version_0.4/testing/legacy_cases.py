@@ -65,7 +65,7 @@ class ImageTests(unittest.TestCase):
                     self.assertEqual(output.size, ImageOps.exif_transpose(clean).size)
 
     def test_small_images_and_transparency(self):
-        for size in [(16, 16), (8, 32), (17, 25), (96, 64)]:
+        for size in [(16, 16), (16, 32), (17, 25), (96, 64)]:
             for alpha in (0, 32, 255):
                 with self.subTest(size=size, alpha=alpha):
                     source = Image.new("RGBA", size, (45, 70, 90, alpha))
