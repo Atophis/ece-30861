@@ -1,0 +1,128 @@
+# Phase 6 — Final verification evidence register
+
+**System:** AIMark, Version 0.4
+**Evidence date:** December 12, 2026
+**Integrated source tested:** `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768)
+**Environment:** GitHub Actions, Ubuntu, Python 3.12.16 for the December 12 test jobs.
+
+This register consolidates the latest source-level verification evidence for the Phase 6 report. It distinguishes automated acceptance checks from qualitative/manual conditions and from service deployment testing. CI results below were run on the integrated source commit; they do not establish that the production deployment was tested.
+
+## Release and execution identity
+
+| Item | Recorded evidence |
+|---|---|
+| Release | AIMark Version 0.4 |
+| Branch and tested commit | `main`, `ec0ea04b59b5cf1a0b39fbf0973b73155c533768` |
+| Marking workflow | [Run 49012014128](https://github.com/LVilleg/ece-30861/actions/runs/49012014128), job [150753295601](https://github.com/LVilleg/ece-30861/actions/runs/49012014128/job/150753295601), completed December 12, 2026 |
+| Python tests, AC-04 and static-analysis workflow | [Run 49012014078](https://github.com/LVilleg/ece-30861/actions/runs/49012014078), completed December 12, 2026 |
+| AC-04 job | [150753294392](https://github.com/LVilleg/ece-30861/actions/runs/49012014078/job/150753294392) |
+| Regression and coverage job | [150753294615](https://github.com/LVilleg/ece-30861/actions/runs/49012014078/job/150753294615) |
+| Static-analysis job | [150753294732](https://github.com/LVilleg/ece-30861/actions/runs/49012014078/job/150753294732) |
+| Preserved downloaded artifacts | [Evidence archive and provenance](evidence/2026-12-12-ec0ea04/README.md) |
+
+Both workflows passed; together they comprise four successful CI jobs. Historical December 5 and December 9 results remain historical and are not reassigned to this commit.
+
+## AC-01 through AC-03 marking benchmark
+
+The marking benchmark used the Version 0.4 implementation modules locally in the GitHub Actions runner. It was not a local HTTP or production-deployment test. The complete JSON report contains each individual outcome, test ID, media hash, check details, environment and benchmark SHA.
+
+| Criterion | Positive checks | Rejection checks | Machine detection | Automated result | Full original criterion |
+|---|---:|---:|---:|---|---|
+| AC-01 — Audio | 20/20 | 4/4 | 20/20 (100%) | PASS | PARTIAL: human-detectability not manually evaluated |
+| AC-02 — Image | 21/21 | 4/4 | 21/21 (100%) | PASS | PARTIAL: human-visible inspection not evaluated |
+| AC-03 — Video | 17/17 | 2/2 | 17/17 (100%) | PASS | PARTIAL: human-readable mark not evaluated |
+| **Total** | **58/58** | **10/10** | **58/58 (100%)** | **PASS** | **AC-01–03 remain partial** |
+
+Positive assertions include watermark insertion, payload recovery, machine-readable detection, valid media decoding and preservation of decoded content. Pillow independently decodes images; FFmpeg decoded frame/sample checksums are used for audio/video. All six marking benchmark unit tests passed.
+
+The ten negative test IDs are `reject-corrupt-jpeg`, `reject-payload-jpeg`, `reject-corrupt-mp4`, `reject-payload-mp4`, `reject-corrupt-png`, `reject-payload-png`, `reject-corrupt-wav`, `reject-payload-wav`, `reject-corrupt-mp3`, and `reject-payload-mp3`. These represent 5/5 corrupted-media and 5/5 invalid-payload rejection cases.
+
+**Stable positive test IDs** in the raw report:
+
+- WAV: `mark-tone-0.wav` through `mark-tone-9.wav`.
+- MP3: `mark-tone-0.mp3` through `mark-tone-9.mp3`.
+- PNG: `mark-texture-0.png` through `mark-texture-9.png`, plus `mark-boundary-1024.png`.
+- JPEG: `mark-earthrise.jpeg`, `mark-bald-eagle.jpeg`, and `mark-texture-0.jpeg` through `mark-texture-7.jpeg`.
+- MP4: `mark-apollo-spacecraft.mp4`, `mark-crescent-moon.mp4`, `mark-deer-creek-falls.mp4`, and `mark-clip-0.mp4` through `mark-clip-6.mp4`.
+- Individual video cases: `mark-boundary-30s.mp4`, `mark-boundary-under-half-second.mp4`, `mark-boundary-144p.mp4`, `mark-boundary-4k.mp4`, `mark-boundary-60fps.mp4`, `mark-boundary-4k60.mp4`, and `mark-boundary-with-audio.mp4`.
+
+The 1024×1024 PNG, exactly 30-second MP4, under-0.5-second MP4, 144p MP4, 4K MP4, 60 fps MP4, short 4K-at-60-fps MP4, and MP4 containing audio all passed individually. The combined 30-second 4K 60 fps case was not tested. Preserved raw report: [marking-results.json](evidence/2026-12-12-ec0ea04/ac01-ac03-benchmark-results/marking-results.json).
+
+## AC-04 detection benchmark
+
+The integrated-source benchmark evaluated 100 planned classifications (50 marked and 50 unmarked) across five formats. Each format had 20 attempts: 10 true positives and 10 true negatives, with no false positives, false negatives or processing errors. Accuracy was **100% overall and per format**, exceeding the project threshold of 90%. The project threshold is an engineering criterion, not a statutory compliance threshold.
+
+All seven AC-04 detection benchmark unit tests passed. The supplementary robustness experiment, excluded from the AC-04 acceptance calculation, detected **10/50 transformed marked files (20%)** with zero processing errors: MP3 10/10; WAV, PNG, JPEG and MP4 each 0/10. This remains a significant limitation.
+
+The December 12 CI benchmark exercised local implementation modules, not HTTP integration or an actual deployed service. The historical December 5 report retains distinct local and local-HTTP results from its earlier tested revision. See the [benchmark report](detection-benchmark.md) and preserved [integrated AC-04 JSON](evidence/2026-12-12-ec0ea04/ac04-benchmark-results/detection-results.json).
+
+## Regression, coverage and static validation
+
+| Validation | Integrated result | Scope and evidence |
+|---|---|---|
+| Unit/integration suite | 92/92 passed; zero failures or skips | [unittest.log](evidence/2026-12-12-ec0ea04/regression-and-coverage/unittest.log); CI job 150753294615 |
+| Legacy regression suite | 21/21 passed; zero failures or skips | [regression.log](evidence/2026-12-12-ec0ea04/regression-and-coverage/regression.log) and [JSON summary](evidence/2026-12-12-ec0ea04/regression-and-coverage/regression-results.json) |
+| Combined coverage | 80% reported branch coverage with configured exclusions | [coverage.txt](evidence/2026-12-12-ec0ea04/regression-and-coverage/coverage.txt) and archived JSON/HTML |
+| Ruff | `ruff check . --select E4,E7,E9,F`: all configured checks passed | [ruff.txt](evidence/2026-12-12-ec0ea04/static-analysis-results/ruff.txt) |
+| pip-audit | No known vulnerabilities found in scanned Python dependencies | [dependency-audit.json](evidence/2026-12-12-ec0ea04/static-analysis-results/dependency-audit.json) |
+
+The regular and legacy suites have overlapping test execution and must not be added together as a count of unique tests. Coverage uses the workflow's exclusions for tests, testing files and docs; it is not total system coverage. Ruff and pip-audit have limited scope and do not establish that the system is vulnerability-free or assess binary codec/unknown vulnerabilities and infrastructure comprehensively.
+
+Relevant regression test identifiers include:
+
+- Media: `MediaTests.test_audio_formats`, `MediaTests.test_video_formats_and_optional_audio`, `ImageTests.test_supported_image_formats`, `ImageTests.test_small_images_and_transparency`, `ImageTests.test_jpeg_recompression`.
+- API/media validation: `test_upload_limit_checks_actual_bytes_on_both_routes`, `test_oversized_request_headers_return_413`, `test_invalid_media_and_payload`, `test_invalid_files_and_payload`.
+- Session isolation: `test_external_sessions_and_anonymous_jobs_keep_separate_results`, `test_job_pending_result_and_session_isolation`, `test_unknown_external_session_header_is_not_registered_implicitly`.
+- Tester target restriction: `test_unapproved_target_is_rejected_before_contact`, `test_explicit_empty_allowlist_denies_all_despite_environment`, `test_environment_can_restrict_known_companion_before_contact`.
+
+## Normal-path and failure-path evidence
+
+The automated marking cases verify successful jobs/embedding and detection, payload recovery, decoding and media-content preservation across all five formats. AC-04 contains marked and unmarked inputs and reports TP/TN/FP/FN/errors. Negative marking paths verify malformed media and invalid/overlong payload rejection. The regression job additionally exercises invalid uploads, size enforcement, session isolation and approved tester-target restrictions. The results are evidence for the named tested cases, not exhaustive fuzzing, load testing or proof against all adversarial media.
+
+The local HTTP test evidence predates this integrated run: on December 5, 2026, the AC-04 HTTP benchmark used a temporary loopback service mounted under `/system`, on commit `5723ecaa623541fb26ab6d9fe3b0538deb7a5f6f`. It is not a test of a production deployment. No December 12 deployed-service test or production build identity was provided.
+
+## Reproduction
+
+From `Version_0.4`, install the declared dependencies and run the local checks:
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest testing.test_marking_benchmark -v
+python -m testing.marking_benchmark --output marking-results.json
+python -m unittest testing.test_detection_benchmark -v
+python -m testing.detection_benchmark --robustness --output detection-results.json
+python tester.py --quick
+python tester.py
+```
+
+For CI-equivalent regression and coverage, install `coverage` and use the exact commands in [python-tests.yml](../../.github/workflows/python-tests.yml). For an HTTP integration run, follow [detection-benchmark.md](detection-benchmark.md); use only a target you control and record whether it is local or deployed, its build identity, and the run date.
+
+## Automated results versus manual and deployment acceptance
+
+- **Automated PASS:** AC-01, AC-02 and AC-03 marking benchmark checks on this test corpus.
+- **Full acceptance PARTIAL:** AC-01–03 original human-detectability/readability conditions remain unverified. Metadata-based marks do not inherently create visible or audible marks.
+- **AC-04 PASS (scoped):** 100% accuracy on the evaluated intact-media dataset; this does not establish transformation robustness or field accuracy.
+- **Outstanding technical gaps:** 20% detection on tested transformations; no demonstrated separate video audio-track mark; combined 30-second 4K60 untested; dataset representativeness and watermark interoperability remain limited/unverified.
+- **Outstanding release evidence:** no verified production URL/build identity, production health/API check, deployment security review or actual production-service benchmark was provided.
+
+## Phase 6 report cross-reference
+
+| Report question | Relevant evidence |
+|---|---|
+| Q1.1 — Complete-system summary | Version 0.4 system and scope in [requirements matrix](requirements-matrix.md); this register's release identity and criteria results |
+| Q1.2 — Final scope, deviations, and known limitations | [Known limitations](known-limitations.md); automated/manual distinction above |
+| Q2.2 — Completed design and engineering records | Versioned source links in [requirements matrix](requirements-matrix.md), preserved benchmark reports and CI artifacts |
+| Q4.1 — Automated test runner and execution instructions | Reproduction commands above; [marking benchmark](marking-benchmark.md), [detection benchmark](detection-benchmark.md) |
+| Q4.2 — Final functional and system validation | AC-01–04 results and boundary/failure-path evidence above |
+| Q4.3 — Regression validation | 92 unit/integration and 21 legacy results, with overlap caveat |
+| Q4.4 — Static validation | Ruff and pip-audit results above |
+| Q8.1 — Regulatory compliance evidence | [Regulatory compliance case](regulatory-compliance-case.md); partial alignment only |
+| Q9.2 — Security evidence and residual risk | [Cybersecurity case](cybersecurity-case.md); scoped tests and unresolved risks |
+| Q11.1 — References | This register's commit-specific source links, workflow/job links and archived artifacts |
+
+## Source and methodology links
+
+- [AC-01–03 benchmark implementation](../../Version_0.4/testing/marking_benchmark.py), [unit tests](../../Version_0.4/testing/test_marking_benchmark.py), and [workflow](../../.github/workflows/marking-benchmark.yml).
+- [AC-04 benchmark implementation](../../Version_0.4/testing/detection_benchmark.py), [unit tests](../../Version_0.4/testing/test_detection_benchmark.py), and [integrated report](evidence/2026-12-12-ec0ea04/ac04-benchmark-results/detection-results.json).
+- [Regression and static workflow](../../.github/workflows/python-tests.yml).
+- [Integrated CI evidence archive](evidence/2026-12-12-ec0ea04/README.md).
