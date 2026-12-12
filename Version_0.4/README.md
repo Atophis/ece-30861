@@ -365,13 +365,14 @@ outside the marker. JPEG output uses quality 95 with chroma subsampling disabled
 Detection tries each cell size, requires at least 62 of 64 matching bits, and
 checks that the white and black cells have sufficient brightness contrast.
 
-**Audio.** FFmpeg decodes the input to 48 kHz, 16-bit PCM. Each of the first
-64 symbols lasts 20 ms: a 1200 Hz tone represents zero and a 2200 Hz tone
-represents one. Existing carrier components are reduced in each symbol before
-the marker is mixed in. The complete sequence occupies the first 1.28 seconds.
-Detection averages the channels, compares tone energies, and requires the exact
-bit sequence plus energy checks. The marked audio is re-encoded as AAC for M4A,
-MP3 for MP3, or 16-bit PCM for WAV.
+**Audio.** FFmpeg decodes the input to 48 kHz, 16-bit PCM. The marker uses
+64 symbols of 20 ms each in the first 1.28 seconds. The encoder chooses the
+carrier pair that needs the smallest adjustments from 600/900, 1050/1450, and
+1500/1850 Hz. The target follows the local audio level and the carrier
+correction is capped at 2.5% of full scale. Detection checks all three pairs
+for at least 56 matching symbols and also recognizes the original 1200/2200 Hz
+marker. The encoder verifies the mark after re-encoding as AAC for M4A, MP3 for
+MP3, or 16-bit PCM for WAV. If verification fails, it reports an error.
 
 **Video.** FFmpeg draws the visual grid on every frame. Detection checks the
 decoded first frame. Processing selects the first video stream and, when

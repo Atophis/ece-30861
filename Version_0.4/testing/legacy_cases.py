@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 from unittest.mock import patch
 
 import imageio_ffmpeg
@@ -358,6 +359,35 @@ class MediaTests(unittest.TestCase):
                         "-ac", "2", "-c:a", codec, "-f", muxer, source,
                     ])
                     self._roundtrip(source)
+
+    def test_quiet_audio_marker_limits_pcm_change(self):
+        prefix_frames = 61440
+        for fixture, limit in (
+            ("anullsrc=r=48000:cl=mono", 0.0025),
+            ("aevalsrc=0.25*sin(2*PI*1200*t)+0.15*sin(2*PI*2200*t):s=48000", 0.025),
+        ):
+            with self.subTest(fixture=fixture):
+                source = self.root / "source.wav"
+                self._ffmpeg([
+                    "-f", "lavfi", "-i", fixture, "-t", "1.6", "-c:a", "pcm_s16le", source,
+                ])
+                output = self._roundtrip(source)
+                original, _ = wm._read_pcm(source)
+                marked, _ = wm._read_pcm(output)
+                delta = np.abs(marked - original)
+                self.assertLessEqual(np.max(delta[:prefix_frames]), limit + 1 / 32768)
+                np.testing.assert_array_equal(marked[prefix_frames:], original[prefix_frames:])
+
+    def test_detection_recognizes_original_audio_marker(self):
+        bits = np.unpackbits(np.frombuffer(bytes.fromhex("a6d35c9e71b48f02"), dtype=np.uint8))
+        frequencies = np.array([1200, 2200])[bits]
+        time = np.arange(960) / 48000
+        pcm = (3276 * np.sin(2 * np.pi * frequencies[:, None] * time)).astype("<i2")
+        source = self.root / "original_marker.wav"
+        with wave.open(str(source), "wb") as output:
+            output.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            output.writeframes(pcm.tobytes())
+        self.assertTrue(detector.detect_watermark_file(source))
 
     def test_short_audio_is_padded(self):
         source = self.root / "short.wav"

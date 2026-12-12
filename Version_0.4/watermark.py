@@ -1,9 +1,8 @@
 """Basic content watermarks for one image, audio clip, or video at a time.
 
 Images/video receive an opaque binary pattern in the top-left corner. Audio
-receives a 64-bit tone sequence mixed into its first 1.28 seconds; shorter audio
-is padded to fit. These marks are intentionally simple, visible/audible, and
-removable, not cryptographic proof of ownership or AI generation.
+receives a quiet 64-bit tone sequence mixed into its first 1.28 seconds; shorter
+audio is padded to fit. The marks are removable and may be visible or audible.
 
 Install requirements.txt, then use watermark_bytes(data, filename) from Flask,
 or run: python watermark.py input.mp3 output.mp3
@@ -38,7 +37,13 @@ _MARKER_BITS = np.unpackbits(
 ).reshape(8, 8)
 _SAMPLE_RATE = 48000
 _SYMBOL_SAMPLES = 960  # 20 ms per bit, 1.28 seconds for all 64 bits.
-_FREQUENCIES = (1200, 2200)
+_ORIGINAL_AUDIO_FREQUENCIES = (1200, 2200)
+_QUIET_AUDIO_PAIRS = ((600, 900), (1050, 1450), (1500, 1850))
+_QUIET_AUDIO_MIN_PEAK = 0.0025
+_QUIET_AUDIO_MAX_PEAK = 0.025
+_QUIET_AUDIO_RMS_FRACTION = 0.06
+_QUIET_AUDIO_MIN_MATCHES = 56
+_QUIET_AUDIO_DETECTION_FLOOR = 0.0009
 
 
 class WatermarkError(ValueError):
@@ -68,10 +73,63 @@ def _suffix(filename: str) -> str:
     return suffix
 
 
-def _audio_basis() -> tuple[np.ndarray, np.ndarray]:
+def _audio_basis(frequencies: tuple[int, ...]) -> np.ndarray:
     time = np.arange(_SYMBOL_SAMPLES) / _SAMPLE_RATE
-    phase = 2 * np.pi * np.asarray(_FREQUENCIES)[:, None] * time
-    return np.sin(phase), np.cos(phase)
+    phase = 2 * np.pi * np.asarray(frequencies)[:, None] * time
+    return np.stack((np.sin(phase), np.cos(phase)), axis=1)
+
+
+def _audio_weights(blocks: np.ndarray, basis: np.ndarray) -> np.ndarray:
+    components = basis.reshape(-1, _SYMBOL_SAMPLES)
+    weights = (blocks @ components.T) * (2 / _SYMBOL_SAMPLES)
+    return weights.reshape(len(blocks), len(basis), 2)
+
+
+def _quiet_audio_basis() -> np.ndarray:
+    frequencies = tuple(frequency for pair in _QUIET_AUDIO_PAIRS for frequency in pair)
+    return _audio_basis(frequencies)
+
+
+def _mix_quiet_audio_marker(samples: np.ndarray) -> None:
+    bits = _MARKER_BITS.ravel()
+    symbols = np.arange(bits.size)
+    blocks = samples[:bits.size * _SYMBOL_SAMPLES].reshape(bits.size, _SYMBOL_SAMPLES, -1)
+    basis = _quiet_audio_basis()
+    weights = _audio_weights(blocks.mean(axis=2), basis).reshape(bits.size, -1, 2, 2)
+    peaks = np.linalg.norm(weights, axis=-1)
+    chosen = peaks[symbols, :, bits]
+    other = peaks[symbols, :, 1 - bits]
+
+    # Scale with local audio after excluding DC. Choose the carrier pair that
+    # requires the smallest combined boost and suppression.
+    centered = blocks - blocks.mean(axis=1, keepdims=True)
+    rms = np.sqrt(np.mean(np.square(centered), axis=(1, 2)))
+    target = np.clip(
+        rms * _QUIET_AUDIO_RMS_FRACTION, _QUIET_AUDIO_MIN_PEAK, _QUIET_AUDIO_MAX_PEAK
+    )[:, None]
+    boost = np.maximum(target - chosen, 0)
+    suppress = np.maximum(other - 0.2 * np.maximum(target, chosen), 0)
+    pair = np.argmin(np.mean(np.square(boost) + np.square(suppress), axis=0))
+
+    # Use the existing carrier phase to reinforce or cancel it with a small
+    # correction. The two adjustments share one peak budget per symbol.
+    pair_weights = weights[:, pair]
+    pair_peaks = peaks[:, pair, :, None]
+    phases = np.zeros_like(pair_weights)
+    phases[:, :, 0] = 1
+    np.divide(pair_weights, pair_peaks, out=phases, where=pair_peaks > 0)
+    boost = boost[:, pair]
+    suppress = np.minimum(suppress[:, pair], _QUIET_AUDIO_MAX_PEAK - boost)
+    phases[symbols, bits] *= boost[:, None]
+    phases[symbols, 1 - bits] *= -suppress[:, None]
+    pair_basis = basis[2 * pair:2 * pair + 2].reshape(4, _SYMBOL_SAMPLES)
+    correction = phases.reshape(bits.size, 4) @ pair_basis
+
+    # Taper the tone transitions over 3 ms without fading the source audio.
+    fade = np.ones(_SYMBOL_SAMPLES)
+    ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, 144))
+    fade[:len(ramp)], fade[-len(ramp):] = ramp, ramp[::-1]
+    blocks += (correction * fade)[..., None]
 
 
 def _decode_audio(source: Path, target: Path, *, prefix_only: bool = False) -> None:
@@ -98,19 +156,7 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
     if len(samples) < required:
         samples = np.pad(samples, ((0, required - len(samples)), (0, 0)))
 
-    sine, cosine = _audio_basis()
-    # Remove just the two carrier components in each symbol so an existing
-    # musical tone cannot mask the bit. Reserve headroom before mixing it in.
-    fade = np.ones(_SYMBOL_SAMPLES)
-    ramp = np.linspace(0, 1, 48)
-    fade[:48], fade[-48:] = ramp, ramp[::-1]
-    for index, bit in enumerate(_MARKER_BITS.flat):
-        start = index * _SYMBOL_SAMPLES
-        block = samples[start:start + _SYMBOL_SAMPLES]
-        block *= 0.85
-        for basis in (sine, cosine):
-            block -= basis.T @ (basis @ block) * (2 / _SYMBOL_SAMPLES)
-        block += (0.10 * sine[int(bit)] * fade)[:, None]
+    _mix_quiet_audio_marker(samples)
 
     marked = target.with_name("marked.wav")
     with wave.open(str(marked), "wb") as audio:
@@ -124,9 +170,11 @@ def _watermark_audio(source: Path, target: Path, suffix: str) -> None:
         ".wav": ["-c:a", "pcm_s16le", "-f", "wav"],
     }
     _run_ffmpeg(["-i", str(marked), "-map", "0:a:0", *codecs[suffix], str(target)])
+    if not _audio_has_watermark(target, allow_original=False):
+        raise WatermarkError("The quiet audio watermark could not be verified in the encoded file.")
 
 
-def _audio_has_watermark(source: Path) -> bool:
+def _audio_has_watermark(source: Path, *, allow_original: bool = True) -> bool:
     decoded = source.with_name("detect.wav")
     _decode_audio(source, decoded, prefix_only=True)
     samples, _ = _read_pcm(decoded)
@@ -134,16 +182,23 @@ def _audio_has_watermark(source: Path) -> bool:
     if len(samples) < required:
         return False
     blocks = samples[:required].mean(axis=1).reshape(-1, _SYMBOL_SAMPLES)
-    sine, cosine = _audio_basis()
-    energy = (blocks @ sine.T) ** 2 + (blocks @ cosine.T) ** 2
-    detected = energy.argmax(axis=1)
-    chosen = energy[np.arange(len(detected)), detected]
-    other = energy[np.arange(len(detected)), 1 - detected]
-    return bool(
-        np.array_equal(detected, _MARKER_BITS.ravel())
-        and np.all(chosen > 4 * other)
-        and np.all(chosen > 1)
-    )
+    bits = _MARKER_BITS.ravel()
+    symbols = np.arange(bits.size)
+    weights = _audio_weights(blocks, _quiet_audio_basis()).reshape(bits.size, -1, 2, 2)
+    peaks = np.linalg.norm(weights, axis=-1)
+    chosen = peaks[symbols, :, bits]
+    other = peaks[symbols, :, 1 - bits]
+    matches = (chosen > 2 * other) & (chosen > _QUIET_AUDIO_DETECTION_FLOOR)
+    if np.any(np.count_nonzero(matches, axis=0) >= _QUIET_AUDIO_MIN_MATCHES):
+        return True
+
+    if not allow_original:
+        return False
+    weights = _audio_weights(blocks, _audio_basis(_ORIGINAL_AUDIO_FREQUENCIES))
+    peaks = np.linalg.norm(weights, axis=-1)
+    chosen = peaks[symbols, bits]
+    other = peaks[symbols, 1 - bits]
+    return bool(np.all(chosen > 2 * other) and np.all(chosen > 2 / _SYMBOL_SAMPLES))
 
 
 def watermark_bytes(data: bytes, filename: str) -> bytes:

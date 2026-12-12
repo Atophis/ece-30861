@@ -320,14 +320,16 @@ Images:
     minor compression damage.
 
 Audio:
-    The 64 bits are mixed into the first 1.28 seconds as 20-millisecond symbols
-    using 1200 Hz and 2200 Hz tones. Processing uses 48 kHz, 16-bit PCM. Existing
-    carrier components are reduced before the tones are added. Short clips are
-    padded to fit the sequence, and the result is encoded back to its format.
+    The 64 bits are mixed into the first 1.28 seconds as 20-millisecond symbols.
+    Processing uses 48 kHz, 16-bit PCM. The encoder selects a pair from 600/900,
+    1050/1450, and 1500/1850 Hz based on the audio in the opening. It adjusts
+    the two carriers with a total peak correction capped at 2.5% of full scale.
+    Short clips are padded to fit the sequence. The result is re-encoded and
+    checked for the quiet marker before it is returned.
 
-    Detection decodes the first 1.28 seconds, averages the channels, and compares
-    energy at the two carrier frequencies for each symbol. All 64 bits must
-    match, with minimum energy and separation from the alternate frequency.
+    Detection decodes the first 1.28 seconds, averages the channels, and checks
+    for at least 56 matches at one of the new carrier pairs. It also recognizes
+    files with the original 1200/2200 Hz marker and its 64-symbol check.
 
 Video:
     The image pattern is drawn on every frame. Detection checks only the first
