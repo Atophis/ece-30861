@@ -63,7 +63,15 @@ workflow runs [49132720553](https://github.com/LVilleg/ece-30861/actions/runs/49
 [49132724416](https://github.com/LVilleg/ece-30861/actions/runs/49132724416)
 reported `action_required` with zero jobs. No CI result is claimed for the
 attribution fix; its focused unit tests and benchmark reruns were performed
-locally at the recorded commit.
+locally at the recorded commit. The subsequent documentation/evidence commit
+`bb7012cf728f359450c4ff099ae2218f7cb0a040` also triggered four runs:
+[Python push](https://github.com/LVilleg/ece-30861/actions/runs/49133110129),
+[marking push](https://github.com/LVilleg/ece-30861/actions/runs/49133110074),
+[Python PR](https://github.com/LVilleg/ece-30861/actions/runs/49133114475), and
+[marking PR](https://github.com/LVilleg/ece-30861/actions/runs/49133114505).
+These likewise report `action_required` with zero jobs. Thus the current PR
+head has no completed CI result; the last completed successful CI remains the
+pre-fix `46a8ccb` run above.
 
 ### Historical Version 0.5 report-label correction
 
