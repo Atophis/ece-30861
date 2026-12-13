@@ -1,7 +1,11 @@
 """Fibonacci pixel-pair watermark for the full-resolution video luma plane."""
 
+from bisect import bisect
 from collections.abc import Iterable
+from functools import cache
 import hashlib
+from itertools import accumulate
+import math
 import os
 import random
 
@@ -11,6 +15,7 @@ _MIN_PIXELS = 256
 _MAX_PIXELS = 8192
 _STEP = 48
 _THRESHOLD = 0.90
+_REFERENCE_SIZE = (600, 300)
 
 
 def _spiral_arcs(width, height):
@@ -56,7 +61,67 @@ def _arc_pixels(center_x, center_y, radius, turn):
             error += 2 * (y - x) + 1
 
 
-def _fib_pixels(width, height, reserved):
+@cache
+def _scatter_template():
+    width, height = _REFERENCE_SIZE
+    arcs = tuple(_spiral_arcs(width, height))
+    centers = []
+    for cx, cy, radius, turn in arcs:
+        for x, y in dict.fromkeys(_arc_pixels(cx, cy, radius, turn)):
+            if 0 <= x < width and 0 <= y < height:
+                centers.append((x, y, max(1, radius)))
+    # Favor the outer bands without letting the largest turn dominate.
+    outer_radius = arcs[-2][2]
+    weights = list(accumulate(min(1.0, (radius / outer_radius) ** 3) for _, _, radius in centers))
+    eye = [center for center in centers if center[2] <= height // 5]
+    return centers, weights, eye
+
+
+def findFinalPixels(
+    width: int, height: int, reserved: Iterable[tuple[int, int]] = (),
+) -> set[tuple[int, int]]:
+    """Pick reproducible scattered (x, y) sites across the full frame."""
+    if type(width) is not int or type(height) is not int or min(width, height) < 1:
+        raise ValueError("Frame dimensions must be positive integers.")
+    reserved = {(x, y) for x, y in reserved if 0 <= x < width and 0 <= y < height}
+    capacity = width * height - len(reserved)
+    count = min(capacity, _MAX_PIXELS, max(_MIN_PIXELS, width * height // 20))
+    count -= count % 2  # The encoder uses disjoint pairs.
+    centers, weights, eye = _scatter_template()
+    scale_x = width / _REFERENCE_SIZE[0]
+    scale_y = height / _REFERENCE_SIZE[1]
+    rng = random.Random(0)
+    selected = set()
+    for _ in range(8 * count):
+        if rng.random() < 0.01:
+            cx, cy, radius = rng.choice(eye)
+        else:
+            index = bisect(weights, rng.random() * weights[-1], hi=len(weights) - 1)
+            cx, cy, radius = centers[index]
+        angle = math.tau * rng.random()
+        # Sample the old scatter falloff (1 - distance² / radius²)² directly.
+        distance = 0.70 * radius * math.sqrt(1.0 - rng.random() ** (1.0 / 3.0))
+        x = math.floor((cx + distance * math.cos(angle)) * scale_x)
+        y = math.floor((cy + distance * math.sin(angle)) * scale_y)
+        if 0 <= x < width and 0 <= y < height and (x, y) not in reserved:
+            selected.add((x, y))
+            if len(selected) == count:
+                return selected
+
+    # At the minimum video size, reserved Haar pixels may leave just enough
+    # usable sites. Fill only to the minimum needed to read the signature.
+    minimum = min(capacity, _MIN_PIXELS)
+    for index in range(width * height):
+        if len(selected) >= minimum:
+            break
+        point = (index % width, index // width)
+        if point not in reserved:
+            selected.add(point)
+    return selected
+
+
+def _legacy_final_pixels(width, height, reserved):
+    """Select the narrow spiral used by previously watermarked videos."""
     selected = set()
     reserved = set(reserved)
     for arc in _spiral_arcs(width, height):
@@ -80,11 +145,12 @@ def _fib_pixels(width, height, reserved):
     return selected
 
 
-def _pattern(plane, reserved):
+def _pattern(plane, reserved, *, legacy=False):
     if plane.ndim != 2 or plane.dtype != np.uint8:
         raise ValueError("FibPixels requires a two-dimensional uint8 luma plane.")
     height, width = plane.shape
-    coords = sorted(_fib_pixels(width, height, reserved), key=lambda point: (point[1], point[0]))
+    select_pixels = _legacy_final_pixels if legacy else findFinalPixels
+    coords = sorted(select_pixels(width, height, reserved), key=lambda point: (point[1], point[0]))
     if len(coords) < _MIN_PIXELS:
         return []
 
@@ -125,8 +191,13 @@ def embed_fib_plane(plane: np.ndarray, reserved: Iterable[tuple[int, int]] = ())
 
 
 def detect_fib_plane(plane: np.ndarray, reserved: Iterable[tuple[int, int]] = ()) -> bool:
-    """Check the FibPixels signature for the same frame dimensions and reserved pixels."""
-    pairs = _pattern(plane, reserved)
+    """Check the scattered FibPixels signature or the original narrow one."""
+    reserved = tuple(reserved)
+    return (_matches_signature(plane, _pattern(plane, reserved))
+            or _matches_signature(plane, _pattern(plane, reserved, legacy=True)))
+
+
+def _matches_signature(plane, pairs):
     if not pairs:
         return False
 

@@ -4,14 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 import tempfile
-from threading import Event, Thread
+from threading import Event
 import time
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
 from flask import Flask, jsonify, request
-from werkzeug.serving import WSGIRequestHandler, make_server
 
 import cross_team
 from cross_team import TargetClient, create_tester_blueprint
@@ -19,22 +18,15 @@ from cross_team_cases import SURVEY_VECTORS, image_file
 from state import initialize
 import system_api
 from system_api import create_system_blueprint
-
-
-class QuietHandler(WSGIRequestHandler):
-    def log(self, log_type, message, *args):
-        pass
+from testing.http_server import http_test_environment
 
 
 class CrossTeamTests(unittest.TestCase):
     def serve(self, app):
-        server = make_server("127.0.0.1", 0, app, threaded=True, request_handler=QuietHandler)
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(thread.join, 3)
-        self.addCleanup(server.shutdown)
-        return f"http://127.0.0.1:{server.server_port}"
+        context = self.http.serve_wsgi(app)
+        origin = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+        return origin
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -42,6 +34,9 @@ class CrossTeamTests(unittest.TestCase):
         database = Path(directory.name) / "state.sqlite3"
         initialize(database)
 
+        environment = http_test_environment()
+        self.http = environment.__enter__()
+        self.addCleanup(environment.__exit__, None, None, None)
         self.app = Flask(__name__)
         self.app.register_blueprint(create_system_blueprint(database), url_prefix="/pod/system")
         self.app.register_blueprint(create_tester_blueprint(database), url_prefix="/tester")
@@ -60,7 +55,7 @@ class CrossTeamTests(unittest.TestCase):
     def report(self, session_id):
         return self.client.get("/tester/test/report", query_string={"session_id": session_id})
 
-    def test_real_http_round_trip_and_report(self):
+    def test_http_round_trip_and_report(self):
         session = self.setup_tester(self.target + "/")
         self.assertNotEqual(session, self.setup_tester())
         self.assertEqual(self.report(session).status_code, 409)
@@ -84,7 +79,7 @@ class CrossTeamTests(unittest.TestCase):
         for url in ("file:///local", self.target + "/test", self.target + "?x=1"):
             response = self.client.post("/tester/test/setup", json={"target_url": url})
             self.assertEqual(response.status_code, 400)
-        response = self.client.post("/tester/test/setup", json={"target_url": "http://localhost:1/system"})
+        response = self.client.post("/tester/test/setup", json={"target_url": "http://unapproved.test/system"})
         self.assertEqual(response.status_code, 403)
 
         mock = Flask("setup-failure")

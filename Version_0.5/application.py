@@ -21,8 +21,9 @@ async def lifespan(_app):
 
 browser = WSGIMiddleware(browser_app)
 app = Starlette(lifespan=lifespan, routes=[
-    # The browser tester has two existing URLs below the tester API prefix.
+    # The web tester's routes take precedence over the API under /tester.
     Route("/tester/run", browser),
+    Route("/tester/run-all", browser),
     Route("/tester/report/{run_id}", browser),
     Mount("/system", app=system_api),
     Mount("/tester", app=tester_api),

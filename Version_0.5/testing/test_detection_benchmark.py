@@ -74,17 +74,17 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(bench.metrics([row])["accuracy"], 0)
 
     def test_http_round_trip_under_prefix(self):
-        import httpx
         from fastapi import FastAPI
         from tempfile import TemporaryDirectory
         from system_service.api import create_app
-        from testing.http_server import serve
+        from testing.http_server import http_test_environment
 
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, http_test_environment() as environment:
             root = Path(directory)
             app = FastAPI()
             app.mount("/pod/system", create_app(root / "test.sqlite3"))
-            with serve(app) as url, httpx.Client(base_url=url + "/pod/system", trust_env=False) as client:
+            with (environment.serve(app) as url,
+                  environment.client(base_url=url + "/pod/system") as client):
                 system = bench.HttpSystem(client)
                 recipe = next(r for r in bench.recipes() if r["name"].endswith(".png"))
                 data = bench.source(recipe, root)

@@ -28,6 +28,13 @@ SESSION_HEADER = "X-Test-Session-Id"
 LOGGER = logging.getLogger(__name__)
 
 
+class PrettyJSONResponse(JSONResponse):
+    """Keep test responses readable without changing their JSON values."""
+
+    def render(self, content):
+        return (json.dumps(content, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode("utf-8")
+
+
 class ApiError(Exception):
     def __init__(self, status, code, message):
         super().__init__(message)
@@ -117,7 +124,8 @@ def create_app(database=None):
         jobs.wake()
         yield
 
-    app = FastAPI(title="AI Media Watermarking API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="AI Media Watermarking API", version="0.1.0", lifespan=lifespan,
+                  default_response_class=PrettyJSONResponse)
     app.state.jobs = jobs
     with (BASE / "openapi.yaml").open(encoding="utf-8") as schema:
         contract = yaml.safe_load(schema)
@@ -128,7 +136,7 @@ def create_app(database=None):
         route = request.scope.get("route")
         if getattr(route, "path", "").startswith("/test/"):
             body["source"] = "system"
-        return JSONResponse(body, status_code=status)
+        return PrettyJSONResponse(body, status_code=status)
 
     @app.exception_handler(ApiError)
     async def api_error(request, exc):
@@ -169,7 +177,7 @@ def create_app(database=None):
         except ValueError as exc:
             raise ApiError(400, "bad_request", str(exc)) from exc
         job = await run_in_threadpool(jobs.submit, session_id, filename, kind, mime, data, payload)
-        return JSONResponse(job_document(request, job), status_code=202,
+        return PrettyJSONResponse(job_document(request, job), status_code=202,
                             headers={"Location": job_path(request, job["id"])})
 
     @app.get("/watermark-jobs/{jobId}")

@@ -1,6 +1,6 @@
 """HTTP regressions for explicit profiles, durable selection, and strict checks.
 
-The target and tester run on independent loopback sockets. Profile dispatch
+The target and tester run on independent virtual HTTP origins. Profile dispatch
 tests substitute small cases. The two-target regression executes the full
 text suite, including real media uploads and downloads.
 """
@@ -15,14 +15,13 @@ from unittest.mock import patch
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-import httpx
 
 from system_service.api import create_app as create_system
 from tester_service import api as tester_api
 from tester_service.cases import CASES, DIAGNOSTIC_CASES, download
 from tester_service.checks import check_health
 from tester_service.client import TargetClient, TargetResponse
-from testing.http_server import serve
+from testing.http_server import http_test_environment
 
 
 TEXT_PROFILE = "text-v1"
@@ -59,6 +58,11 @@ class WavAliasDownloadClient:
 
 
 class CompanionProfileHttpTests(unittest.TestCase):
+    def setUp(self):
+        resources = ExitStack()
+        self.addCleanup(resources.close)
+        self.http = resources.enter_context(http_test_environment())
+
     def test_default_download_rejects_wav_mime_alias(self):
         client = WavAliasDownloadClient()
         media = ("sample.wav", b"original-WAV-bytes", "audio/wav")
@@ -93,15 +97,15 @@ class CompanionProfileHttpTests(unittest.TestCase):
     def test_one_tester_runs_full_text_suite_on_two_origins_and_prefixes(self):
         with TemporaryDirectory() as directory, ExitStack() as resources:
             root = Path(directory)
-            first_origin = resources.enter_context(serve(prefixed_system(root / "first.sqlite3", "/pod-a/system")))
-            second_origin = resources.enter_context(serve(prefixed_system(root / "second.sqlite3", "/partner/system")))
+            first_origin = resources.enter_context(self.http.serve(prefixed_system(root / "first.sqlite3", "/pod-a/system")))
+            second_origin = resources.enter_context(self.http.serve(prefixed_system(root / "second.sqlite3", "/partner/system")))
             first = first_origin + "/pod-a/system"
             second = second_origin + "/partner/system"
             self.assertNotEqual(first_origin, second_origin)
             database = root / "tester.sqlite3"
             app = tester_api.create_app(database, approved_targets=[first, second], own_targets=[first])
             reports = {}
-            with serve(app) as tester, httpx.Client(base_url=tester, timeout=90, trust_env=False) as client:
+            with self.http.serve(app) as tester, self.http.client(base_url=tester) as client:
                 first_session = self.setup_session(client, first + "/")
                 second_session = self.setup_session(client, second, TEXT_PROFILE)
                 self.assertNotEqual(first_session, second_session)
@@ -127,7 +131,7 @@ class CompanionProfileHttpTests(unittest.TestCase):
 
             # A fresh tester process must retrieve each target's own saved report.
             restarted = tester_api.create_app(database, approved_targets=[first, second], own_targets=[first])
-            with serve(restarted) as tester, httpx.Client(base_url=tester, timeout=20, trust_env=False) as client:
+            with self.http.serve(restarted) as tester, self.http.client(base_url=tester) as client:
                 for session, report in reports.items():
                     self.assertEqual(client.get("/test/report", params={"session_id": session}).json(), report)
 
@@ -152,18 +156,18 @@ class CompanionProfileHttpTests(unittest.TestCase):
         }
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            with serve(prefixed_system(root / "system.sqlite3", "/system")) as origin:
+            with self.http.serve(prefixed_system(root / "system.sqlite3", "/system")) as origin:
                 target = origin + "/system"
                 database = root / "tester.sqlite3"
                 with patch.object(tester_api, "cases_for_profile", side_effect=lambda profile: by_profile[profile]):
                     app = tester_api.create_app(database, approved_targets=[target], own_targets=[])
-                    with serve(app) as tester, httpx.Client(base_url=tester, timeout=20, trust_env=False) as client:
+                    with self.http.serve(app) as tester, self.http.client(base_url=tester) as client:
                         default_session = self.setup_session(client, target)
                         companion_session = self.setup_session(client, target, COMPANION_PROFILE)
                     self.assertEqual(selected, [])
 
                     restarted = tester_api.create_app(database, approved_targets=[target], own_targets=[])
-                    with serve(restarted) as tester, httpx.Client(base_url=tester, timeout=20, trust_env=False) as client:
+                    with self.http.serve(restarted) as tester, self.http.client(base_url=tester) as client:
                         companion = self.run_session(client, companion_session, profile=TEXT_PROFILE)
                         self.assertEqual(companion["profile"], COMPANION_PROFILE)
                         self.assertEqual([item["test_id"] for item in companion["results"]], ["companion-case", "mismatch"])
@@ -176,7 +180,7 @@ class CompanionProfileHttpTests(unittest.TestCase):
                     self.assertEqual(selected, [COMPANION_PROFILE, TEXT_PROFILE])
 
                     final_app = tester_api.create_app(database, approved_targets=[target], own_targets=[])
-                    with serve(final_app) as tester, httpx.Client(base_url=tester, timeout=20, trust_env=False) as client:
+                    with self.http.serve(final_app) as tester, self.http.client(base_url=tester) as client:
                         self.assertEqual(client.get("/test/report", params={"session_id": companion_session}).json(), companion)
                         self.assertEqual(client.get("/test/report", params={"session_id": default_session}).json(), default)
 
@@ -194,10 +198,10 @@ class CompanionProfileHttpTests(unittest.TestCase):
                 return JSONResponse({"code": "bad_request", "message": "Custom text payload is not supported."}, status_code=400)
 
             target_app.mount("/partner/system", create_system(root / "system.sqlite3"))
-            with serve(target_app) as origin:
+            with self.http.serve(target_app) as origin:
                 target = origin + "/partner/system"
                 app = tester_api.create_app(root / "tester.sqlite3", approved_targets=[target], own_targets=[])
-                with serve(app) as tester, httpx.Client(base_url=tester, timeout=90, trust_env=False) as client:
+                with self.http.serve(app) as tester, self.http.client(base_url=tester) as client:
                     session = self.setup_session(client, target)
                     report = self.run_session(client, session)
                     self.assertEqual(report["profile"], TEXT_PROFILE)
@@ -211,9 +215,9 @@ class CompanionProfileHttpTests(unittest.TestCase):
 
     def test_invalid_profiles_are_rejected_before_contacting_target(self):
         with TemporaryDirectory() as directory:
-            target = "http://127.0.0.1:12345/system"
+            target = "http://unused.test/system"
             app = tester_api.create_app(Path(directory) / "tester.sqlite3", approved_targets=[target], own_targets=[])
-            with serve(app) as tester, httpx.Client(base_url=tester, timeout=20, trust_env=False) as client:
+            with self.http.serve(app) as tester, self.http.client(base_url=tester) as client:
                 with patch.object(TargetClient, "request", side_effect=AssertionError("Invalid profile contacted target")) as request:
                     for profile in ("unknown", "", None, 7, [], {}):
                         with self.subTest(profile=profile):
@@ -226,7 +230,7 @@ class CompanionProfileHttpTests(unittest.TestCase):
         old_report = {"session_id": "old-finished", "target_url": "http://old.example/system", "results": [], "coverage": {}}
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            with serve(prefixed_system(root / "system.sqlite3", "/legacy/system")) as origin:
+            with self.http.serve(prefixed_system(root / "system.sqlite3", "/legacy/system")) as origin:
                 target = origin + "/legacy/system"
                 database = root / "tester.sqlite3"
                 with closing(sqlite3.connect(database)) as connection:
@@ -238,12 +242,12 @@ class CompanionProfileHttpTests(unittest.TestCase):
                     connection.execute("INSERT INTO contract_tester_sessions (id,target_url,status,report) VALUES (?,?,'finished',?)",
                                        ("old-finished", old_report["target_url"], json.dumps(old_report)))
                     connection.commit()
-                with httpx.Client(timeout=20, trust_env=False) as target_client:
+                with self.http.client() as target_client:
                     prepared = target_client.post(target + "/test/setup", json={"session_id": "old-ready", "setup": {}})
                     self.assertEqual(prepared.status_code, 201, prepared.text)
 
                 app = tester_api.create_app(database, approved_targets=[target], own_targets=[], cases=(("legacy-health", check_health),))
-                with serve(app) as tester, httpx.Client(base_url=tester, timeout=20, trust_env=False) as client:
+                with self.http.serve(app) as tester, self.http.client(base_url=tester) as client:
                     report = self.run_session(client, "old-ready")
                     self.assertEqual(report["profile"], TEXT_PROFILE)
                     self.assertEqual(report["results"][0]["outcome"], "pass")

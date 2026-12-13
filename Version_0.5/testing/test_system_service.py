@@ -1,6 +1,6 @@
 """HTTP regressions for streamed upload limits, job links and session isolation."""
 
-from http.client import HTTPConnection
+from contextlib import ExitStack
 from io import BytesIO
 import json
 from pathlib import Path
@@ -8,13 +8,12 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from PIL import Image
 
 from system_service import api
-from testing.http_server import serve
+from testing.http_server import http_test_environment
 
 
 class SystemHttpTests(unittest.TestCase):
@@ -24,22 +23,31 @@ class SystemHttpTests(unittest.TestCase):
         self.system = api.create_app(Path(directory.name) / "system.sqlite3")
         mounted = FastAPI()
         mounted.mount("/pod/system", self.system)
-        self.port = urlsplit(self.enterContext(serve(mounted))).port
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        environment = stack.enter_context(http_test_environment())
+        origin = stack.enter_context(environment.serve(mounted))
+        self.client = stack.enter_context(environment.client(base_url=origin))
+        self.addCleanup(self.wait_for_jobs)
         image = BytesIO()
         Image.new("RGB", (12, 12), "navy").save(image, format="PNG")
         self.image = image.getvalue()
 
-    def request(self, method, path, body=None, headers=None, *, chunked=False):
-        connection = HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            connection.request(method, "/pod/system" + path, body, headers or {}, encode_chunked=chunked)
-            response = connection.getresponse()
-            content = response.read()
-            if response.getheader("Content-Type", "").startswith("application/json"):
-                content = json.loads(content)
-            return response.status, dict(response.getheaders()), content
-        finally:
-            connection.close()
+    def wait_for_jobs(self):
+        # The upload-limit checks leave a successful job queued. Drain it
+        # before deleting its database, which Windows locks while it is open.
+        jobs = self.system.state.jobs
+        deadline = monotonic() + 10
+        while jobs.running and monotonic() < deadline:
+            sleep(0.01)
+        self.assertFalse(jobs.running, "Media jobs did not finish before fixture cleanup.")
+
+    def request(self, method, path, body=None, headers=None):
+        response = self.client.request(method, "/pod/system" + path, content=body, headers=headers)
+        content = response.content
+        if response.headers.get("Content-Type", "").startswith("application/json"):
+            content = response.json()
+        return response.status_code, response.headers, content
 
     def upload(self, path, data, filename="test.png", *, fields=(), chunked=False, headers=None):
         boundary = "boundary-media-test"
@@ -52,8 +60,7 @@ class SystemHttpTests(unittest.TestCase):
                      f'{value}\r\n').encode()
         body += f"--{boundary}--\r\n".encode()
         headers = {"Content-Type": "multipart/form-data; boundary=" + boundary, **(headers or {})}
-        return self.request("POST", path, iter([body[:100], body[100:]]) if chunked else body,
-                            headers, chunked=chunked)
+        return self.request("POST", path, iter([body[:100], body[100:]]) if chunked else body, headers)
 
     def completed_job(self, path, headers=None):
         deadline = monotonic() + 10

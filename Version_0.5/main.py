@@ -1,15 +1,21 @@
 import flask
 from flask import send_file
 from io import BytesIO
+import json
 from pathlib import Path
 import tempfile
+import time
 
 from detection import detect_watermark_bytes
-from tester_runner import get_tester_run, start_tester_run
+from tester_runner import (
+    ALL_RUN_TIMEOUT, FINAL_STATUS_GRACE, TesterBusyError, get_tester_run, start_tester_run,
+)
 from watermark import SUPPORTED_EXTENSIONS, WatermarkError, watermark_bytes
 from watermark_progress import WatermarkProgress
 
 app = flask.Flask(__name__, static_folder="assets", static_url_path="/assets")
+# Expand report arrays so every test is on separate lines in production too.
+app.json.compact = False
 # Accept a full 500 MiB file plus 1 MiB for multipart form data. Keep the
 # request limit in sync with the Elastic Beanstalk nginx configuration.
 app.config["MAX_FILE_SIZE"] = 500 * 1024 * 1024
@@ -124,6 +130,8 @@ def tester_run():
         ), 400
     try:
         run_id = start_tester_run(mode)
+    except TesterBusyError as exc:
+        return flask.render_template("testerMode.html", run=None, error=str(exc)), 409
     except (OSError, RuntimeError):
         app.logger.exception("Unable to start the automatic tester")
         return flask.render_template(
@@ -131,6 +139,53 @@ def tester_run():
             error="The tester could not start. Try again shortly and check the server logs if it continues.",
         ), 503
     return flask.redirect(flask.url_for("tester_mode", run=run_id), code=303)
+
+
+def _stream_tester_result(run_id):
+    # Standalone JSON permits leading whitespace. Each chunk keeps idle
+    # intermediaries active while the worker saves the terminal report.
+    yield "\n"
+    deadline = time.monotonic() + ALL_RUN_TIMEOUT + FINAL_STATUS_GRACE
+    message = "The tester did not complete in time."
+    while time.monotonic() < deadline:
+        try:
+            run = get_tester_run(run_id)
+        except (OSError, ValueError, KeyError):
+            app.logger.exception("Unable to read the all-tests result")
+            message = "The tester result could not be retrieved."
+            break
+        if run.get("mode") != "all":
+            message = "The tester returned an unexpected run."
+            break
+        if run.get("status") in {"passed", "failed", "error"}:
+            yield json.dumps(run, indent=2) + "\n"
+            return
+        if run.get("status") != "running":
+            message = "The tester returned an unexpected status."
+            break
+        time.sleep(min(5, max(0, deadline - time.monotonic())))
+        yield "\n"
+    yield json.dumps({
+        "id": run_id, "mode": "all", "status": "error", "message": message, "report": None,
+    }, indent=2) + "\n"
+
+
+@app.post("/tester/run-all")
+def tester_run_all():
+    if flask.request.query_string or flask.request.content_length or flask.request.stream.read(1):
+        return _progress_json({"message": "Send an empty POST without query parameters."}, 400)
+    try:
+        run_id = start_tester_run("all")
+    except TesterBusyError as exc:
+        return _progress_json({"message": str(exc)}, 409)
+    except (OSError, RuntimeError):
+        app.logger.exception("Unable to start the all-tests run")
+        return _progress_json({"message": "The tester could not start."}, 503)
+    response = flask.Response(_stream_tester_result(run_id), mimetype="application/json")
+    response.headers["X-Accel-Buffering"] = "no"
+    response.cache_control.no_store = True
+    response.cache_control.no_transform = True
+    return response
 
 
 @app.route("/tester/report/<run_id>", methods=["GET"])
