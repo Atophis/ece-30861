@@ -70,8 +70,15 @@ locally at the recorded commit. The subsequent documentation/evidence commit
 [Python PR](https://github.com/LVilleg/ece-30861/actions/runs/49133114475), and
 [marking PR](https://github.com/LVilleg/ece-30861/actions/runs/49133114505).
 These likewise report `action_required` with zero jobs. Thus the current PR
-head has no completed CI result; the last completed successful CI remains the
-pre-fix `46a8ccb` run above.
+head at that point had no completed CI result. The latest checked PR head,
+`b204b5a64a0af6e04d5d0fbb4d65b7d172e07eb1`, triggered
+[Python PR run 49133246226](https://github.com/LVilleg/ece-30861/actions/runs/49133246226)
+and [marking PR run 49133246213](https://github.com/LVilleg/ece-30861/actions/runs/49133246213);
+both report `action_required` with zero jobs. The matching push runs
+[49133239855](https://github.com/LVilleg/ece-30861/actions/runs/49133239855)
+and [49133239746](https://github.com/LVilleg/ece-30861/actions/runs/49133239746)
+have the same state. No CI result is available for the latest PR head; the last
+completed successful CI remains the pre-fix `46a8ccb` run above.
 
 ### Historical Version 0.5 report-label correction
 
