@@ -3,22 +3,23 @@ ECE 30861 class project
 
 ## Direct HTTP commands from remote computers
 
-No repository, Git, downloaded launcher, Python client, or local server is needed.
-Paste a complete [PowerShell or Bash command](Version_0.5/README.md#send-tests-directly-from-a-remote-computer)
-from any network-connected computer. Those commands send requests to the public
-AIMArk and companion URLs and run the tests on the selected hosted backend.
-Only JSON result/session data is written on the caller's device.
+Use one [complete PowerShell or Bash command](Version_0.5/README.md#send-tests-directly-from-a-remote-computer)
+from any network-connected computer. No repository, Git, downloaded launcher,
+Python client or local server is needed. All requests use the public URLs and
+the selected hosted tester executes on its server; only JSON data is saved locally.
+JSON reports are expanded with a newline between test entries in both terminal
+output and saved reports. The guide also shows how to display multiline logs.
 
-The guide includes AIMArk self-tests, AIMArk testing the companion, and the
-reverse command with a required confirmed companion tester URL. The supplied
-companion `/system` URL identifies the target application, not its tester.
+The guide contains complete commands for AIMArk self-tests, AIMArk testing the
+companion and the reverse direction. PowerShell commands begin with `& {`, choose
+their mode inside the block, and end with a bare `}`. Copy the whole block; do
+not append a separate `-Mode` line. Reverse commands ask for the companion's
+confirmed tester API address before sending requests. Its `/system` URL is an
+application base, not a known suite-launching runner.
 
-**Current deployment check:** both system health endpoints returned HTTP 200;
-AIMArk's deployed setup/run/report API is present. `/tester/run-all` currently
-returns 404 on read-only checks, so deploy the local Version_0.5 backend before
-using the guide's all-installed-suite curl command. The live API commands use
-the existing deployed interface. Optional file-based launchers remain available,
-but are not required by the direct commands.
+The redeployed `/tester/run-all` route now returns HTTP 200 to OPTIONS with
+`Allow: OPTIONS, POST`; the earlier 404 check is superseded. See the guide for
+the direct one-line curl command. Method availability does not imply all tests pass.
 
 ## TODO
 Fix the audio watermark

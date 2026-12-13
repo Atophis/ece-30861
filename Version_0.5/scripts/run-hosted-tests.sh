@@ -222,7 +222,7 @@ else
         http_request run-all POST "$tester_url/run-all" "$timeout_seconds"
         require_status 200 'Combined suite response was lost/failed; POST was not retried and the run may continue'
         require_object "$response_file"
-        cp -- "$response_file" "$artifact_directory/report.json"
+        jq . "$response_file" > "$artifact_directory/report.json"
         jq -e '.mode=="all" and (.id|type=="string" and test("^[0-9a-f]{32}$")) and
             (.message|type=="string" and test("\\S")) and (.status|IN("passed","failed","error"))' \
             "$artifact_directory/report.json" >/dev/null || die 'Not a terminal combined-suite report.'
@@ -274,7 +274,7 @@ while true; do
     http_request report GET "$tester_url/test/report?session_id=$query_id" "$seconds"
     if [[ $response_curl_exit -eq 0 && $response_status == 200 ]]; then
         require_object "$response_file"
-        cp -- "$response_file" "$artifact_directory/report.json"
+        jq . "$response_file" > "$artifact_directory/report.json"
         break
     fi
     if [[ $response_curl_exit -eq 0 && $response_status != 409 && $response_status != 000 && $response_status -lt 500 ]]; then

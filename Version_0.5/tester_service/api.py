@@ -31,6 +31,13 @@ MAX_JSON_BYTES = 16 * 1024
 logger = logging.getLogger(__name__)
 
 
+class PrettyJSONResponse(JSONResponse):
+    """Keep test responses readable without changing their JSON values."""
+
+    def render(self, content):
+        return (json.dumps(content, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode("utf-8")
+
+
 class TesterError(Exception):
     def __init__(self, status, message, source="tester"):
         super().__init__(message)
@@ -82,7 +89,8 @@ def create_app(database=None, approved_targets=None, own_targets=None, cases=CAS
             conn.execute("ALTER TABLE contract_tester_sessions ADD COLUMN profile TEXT NOT NULL DEFAULT 'text-v1'")
     approved = configured_urls("POD_SYSTEM_URLS", approved_targets, DEFAULT_APPROVED_SYSTEMS)
     own = configured_urls("OWN_SYSTEM_URLS", own_targets, DEFAULT_OWN_SYSTEMS)
-    app = FastAPI(title="AI Media Watermarking Cross-Team Tester")
+    app = FastAPI(title="AI Media Watermarking Cross-Team Tester",
+                  default_response_class=PrettyJSONResponse)
     with (ROOT / "tester.openapi.yaml").open(encoding="utf-8") as spec:
         specification = yaml.safe_load(spec)
     # Relative to this app's OpenAPI URL, including a mounted deployment prefix.
@@ -91,12 +99,12 @@ def create_app(database=None, approved_targets=None, own_targets=None, cases=CAS
 
     @app.exception_handler(TesterError)
     async def contract_error(_request, exc):
-        return JSONResponse({"message": str(exc), "source": exc.source}, status_code=exc.status)
+        return PrettyJSONResponse({"message": str(exc), "source": exc.source}, status_code=exc.status)
 
     @app.exception_handler(Exception)
     async def internal_error(_request, exc):
         logger.error("Tester service failed", exc_info=exc)
-        return JSONResponse({"message": "The tester could not complete the operation.", "source": "tester"},
+        return PrettyJSONResponse({"message": "The tester could not complete the operation.", "source": "tester"},
                             status_code=500)
 
     @app.post("/test/setup", status_code=201)
@@ -128,7 +136,7 @@ def create_app(database=None, approved_targets=None, own_targets=None, cases=CAS
         if isinstance(result, dict):
             if (400 <= response.status_code < 600 and valid_text(result.get("message"), RESPONSE_LIMIT)
                     and result.get("source") in tuple(ERROR_SOURCES)):
-                return JSONResponse(result, status_code=response.status_code)
+                return PrettyJSONResponse(result, status_code=response.status_code)
             if response.status_code == 201 and result.get("session_id") == session_id:
                 with connect(database) as conn:
                     conn.execute("INSERT INTO contract_tester_sessions (id,target_url,status,profile) VALUES (?,?,'ready',?)",
@@ -195,7 +203,7 @@ def create_app(database=None, approved_targets=None, own_targets=None, cases=CAS
             raise TesterError(404, "The tester session does not exist.")
         if row["status"] == "ready" or (row["status"] == "running" and row["expires_at"] >= time.time()):
             raise TesterError(409, "The suite has not ended.")
-        return JSONResponse(json.loads(row["report"]), headers={"Cache-Control": "no-store"})
+        return PrettyJSONResponse(json.loads(row["report"]), headers={"Cache-Control": "no-store"})
 
     return app
 

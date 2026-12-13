@@ -14,6 +14,8 @@ from watermark import SUPPORTED_EXTENSIONS, WatermarkError, watermark_bytes
 from watermark_progress import WatermarkProgress
 
 app = flask.Flask(__name__, static_folder="assets", static_url_path="/assets")
+# Expand report arrays so every test is on separate lines in production too.
+app.json.compact = False
 # Accept a full 500 MiB file plus 1 MiB for multipart form data. Keep the
 # request limit in sync with the Elastic Beanstalk nginx configuration.
 app.config["MAX_FILE_SIZE"] = 500 * 1024 * 1024
@@ -156,7 +158,7 @@ def _stream_tester_result(run_id):
             message = "The tester returned an unexpected run."
             break
         if run.get("status") in {"passed", "failed", "error"}:
-            yield json.dumps(run) + "\n"
+            yield json.dumps(run, indent=2) + "\n"
             return
         if run.get("status") != "running":
             message = "The tester returned an unexpected status."
@@ -165,7 +167,7 @@ def _stream_tester_result(run_id):
         yield "\n"
     yield json.dumps({
         "id": run_id, "mode": "all", "status": "error", "message": message, "report": None,
-    }) + "\n"
+    }, indent=2) + "\n"
 
 
 @app.post("/tester/run-all")
