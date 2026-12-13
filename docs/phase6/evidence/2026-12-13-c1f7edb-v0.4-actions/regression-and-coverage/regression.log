@@ -1,0 +1,46 @@
+Running full tests against /home/runner/work/ece-30861/ece-30861/Version_0.4
+Local application checks; no live AWS requests or 500 MiB load test.
+test_below_wavelet_capacity (testing.legacy_cases.ImageTests.test_below_wavelet_capacity) ... ok
+test_file_api_preserves_original_and_refuses_overwrite (testing.legacy_cases.ImageTests.test_file_api_preserves_original_and_refuses_overwrite) ... ok
+test_invalid_inputs_raise_instead_of_returning_false (testing.legacy_cases.ImageTests.test_invalid_inputs_raise_instead_of_returning_false) ... ok
+test_jpeg_encoding_rejects_lost_watermark (testing.legacy_cases.ImageTests.test_jpeg_encoding_rejects_lost_watermark) ... ok
+test_small_images_and_transparency (testing.legacy_cases.ImageTests.test_small_images_and_transparency) ... ok
+test_stock_image_roundtrips (testing.legacy_cases.ImageTests.test_stock_image_roundtrips) ... ok
+test_supported_image_formats (testing.legacy_cases.ImageTests.test_supported_image_formats) ... ok
+test_flat_images (testing.test_wavelet_watermark.WaveletTests.test_flat_images) ... ok
+test_media_entry_points (testing.test_wavelet_watermark.WaveletTests.test_media_entry_points) ... ok
+test_minimum_capacity_and_transparency (testing.test_wavelet_watermark.WaveletTests.test_minimum_capacity_and_transparency) ... ok
+test_reconstructed_coefficient_margins (testing.test_wavelet_watermark.WaveletTests.test_reconstructed_coefficient_margins) ... ok
+test_round_trip_and_distortion (testing.test_wavelet_watermark.WaveletTests.test_round_trip_and_distortion) ... ok
+test_validation (testing.test_wavelet_watermark.WaveletTests.test_validation) ... ok
+test_embedding_order_and_standalone_detectors (testing.test_layered_watermark.LayeredTests.test_embedding_order_and_standalone_detectors) ... ok
+test_legacy_and_minimum_dimensions (testing.test_layered_watermark.LayeredTests.test_legacy_and_minimum_dimensions) ... ok
+test_one_layer_removed_other_survives_and_wrong_key (testing.test_layered_watermark.LayeredTests.test_one_layer_removed_other_survives_and_wrong_key) ... ok
+test_png_patterns_modes_sizes_and_alpha (testing.test_layered_watermark.LayeredTests.test_png_patterns_modes_sizes_and_alpha) ... ok
+test_service_encoded_layers_and_configuration (testing.test_layered_watermark.LayeredTests.test_service_encoded_layers_and_configuration) ... ok
+test_file_size_boundary_with_scaled_limits (testing.legacy_cases.WebTests.test_file_size_boundary_with_scaled_limits) ... ok
+test_invalid_uploads_and_download_state (testing.legacy_cases.WebTests.test_invalid_uploads_and_download_state) ... ok
+test_navigation_and_result_links (testing.legacy_cases.WebTests.test_navigation_and_result_links) ... ok
+test_oversized_request_headers_return_413 (testing.legacy_cases.WebTests.test_oversized_request_headers_return_413) ... ok
+test_tester_navigation_and_start (testing.legacy_cases.WebTests.test_tester_navigation_and_start) ... ok
+test_tester_results_and_report (testing.legacy_cases.WebTests.test_tester_results_and_report) ... ok
+test_watermark_download_and_detection_results (testing.legacy_cases.WebTests.test_watermark_download_and_detection_results) ... ok
+test_flask_and_nginx_size_settings_agree (testing.legacy_cases.ConfigurationTests.test_flask_and_nginx_size_settings_agree) ... ok
+test_wsgi_entry_point (testing.legacy_cases.ConfigurationTests.test_wsgi_entry_point) ... ok
+test_watermark_and_detection_commands (testing.legacy_cases.CommandLineTests.test_watermark_and_detection_commands) ... ok
+test_audio_formats (testing.legacy_cases.MediaTests.test_audio_formats) ... ok
+test_audio_marker_avoids_clipping_distortion (testing.legacy_cases.MediaTests.test_audio_marker_avoids_clipping_distortion) ... ok
+test_audio_marker_requires_a_usable_passage (testing.legacy_cases.MediaTests.test_audio_marker_requires_a_usable_passage) ... ok
+test_audio_marker_suppresses_competing_carriers (testing.legacy_cases.MediaTests.test_audio_marker_suppresses_competing_carriers) ... ok
+test_audio_marker_uses_louder_passage_and_skips_quiet_blocks (testing.legacy_cases.MediaTests.test_audio_marker_uses_louder_passage_and_skips_quiet_blocks) ... ok
+test_detection_recognizes_earlier_audio_markers (testing.legacy_cases.MediaTests.test_detection_recognizes_earlier_audio_markers) ... ok
+test_invalid_audio_and_video_are_errors (testing.legacy_cases.MediaTests.test_invalid_audio_and_video_are_errors) ... ok
+test_mp3_ultrasonic_retry_handles_hot_and_dense_audio (testing.legacy_cases.MediaTests.test_mp3_ultrasonic_retry_handles_hot_and_dense_audio) ... ok
+test_stock_video_roundtrips (testing.legacy_cases.MediaTests.test_stock_video_roundtrips) ... ok
+test_video_formats_and_optional_audio (testing.legacy_cases.MediaTests.test_video_formats_and_optional_audio) ... ok
+
+----------------------------------------------------------------------
+Ran 38 tests in 14.181s
+
+OK
+JSON report: /home/runner/work/ece-30861/ece-30861/Version_0.4/ci-artifacts/regression-results.json

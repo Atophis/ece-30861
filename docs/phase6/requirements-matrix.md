@@ -1,13 +1,54 @@
 # Phase 6 · AIMark requirements traceability matrix
 
 **Course:** ECE 30861 — Software Engineering  
-**System:** AIMark, Version 0.4  
-**Assessment date:** December 12, 2026
-**Baseline:** Phase 2 common specification, Sections 3 and 4; Phase 5 status and pod decisions.  
-**Integrated release under test:** AIMark Version 0.4, `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768).
-**Release status:** Integrated-source CI validation complete; production deployment and qualitative acceptance remain unverified.
+**System:** AIMark Version 0.5 candidate; Version 0.4 retained baseline
 
-## 1. Purpose and status definitions
+**Reconciled:** December 13, 2026
+
+**Baseline:** Original Phase 2 common specification, Sections 3 and 4; Phase 5 status and pod decisions.
+
+**Candidate source reviewed:** `main`, commit [`c1f7edb410ab49a7c1d045111e36351e78197a45`](https://github.com/LVilleg/ece-30861/commit/c1f7edb410ab49a7c1d045111e36351e78197a45).
+
+**Release status:** Version 0.5 is the newer repository-evidenced candidate, not formally confirmed by the team. Its local verification is recorded separately from Version 0.4 CI evidence. Deployed identity and qualitative acceptance remain unverified.
+
+## 1.1 Final-candidate implementation and verification
+
+The original REQ-01–REQ-04 and AC-01–AC-04 definitions below remain unchanged.
+The detailed matrix that follows is the historical Version 0.4 evaluation;
+this table adds the Version 0.5 implementation paths without treating the two
+versions' algorithms or tests as interchangeable.
+
+| Path | Version 0.4 | Version 0.5 | Evidence and scope |
+|---|---|---|---|
+| Browser/CLI images | Layered Fibonacci red-channel plus Haar-wavelet blue-channel marking (`layered_watermark.py`); standalone keyed/reference `spread_spectrum_watermark.py` is not the default path. | Haar-detail watermarking for still images (`wavelet_watermark.py`). The V0.4 layered modules are absent; whether this is intentional is unresolved. | V0.4 `testing.legacy_cases.ImageTests.test_stock_image_roundtrips`, `test_small_images_and_transparency`; V0.5 `testing.legacy_cases.ImageTests.test_stock_image_roundtrips`, `test_small_images_and_transparency`, `test_jpeg_encoding_rejects_lost_watermark`. V0.5 local all-suite: 152 run, 151 passed, 1 skipped. |
+| Browser/CLI audio | Ultrasonic audio marking and detector. | Updated ultrasonic audio marking; independent `audio_fh/` FH-v1 implementation remains a separate workflow requiring at least 30 seconds. | `tester.py --quick`, `tester.py`, `tester.py --all`; V0.5 full-length FH-v1 stress test skipped unless `ECE30861_LONG_AUDIO_TESTS=1`. |
+| Browser/CLI video | Visible grid on frames; first audio track is retained/re-encoded but not separately marked. | Haar on each frame, Fibonacci marking on the first full-size frame, and conditional ultrasonic marking of the first audio track. Video is re-encoded and may be padded. | V0.5 local unit/integration and legacy regression evidence; this does not establish deployed behavior or independent audio-track quality. |
+| HTTP system API | Metadata-based implementation in `system_service/media.py`. | Same metadata-based implementation in `Version_0.5/system_service/media.py`, distinct from browser/CLI and FH-v1 algorithms. | AC-01–03/AC-04 benchmarks exercise this metadata implementation only. They do not validate the content-based paths above. |
+| Browser result storage | Shared process-wide download state. | Progress-enabled requests use per-upload temporary progress/results; the standard form fallback still uses shared globals. | V0.5 `testing.test_watermark_progress.WatermarkProgressTests` and browser regression; no authentication is provided by the identifier. |
+| Tester | Local and HTTP regression workflows. | Adds combined `tester.py --all` and public `/tester/run-all`, with a separate local HTTP suite. | Default HTTP runner: 16/16 required pass; `watermark-persistence` diagnostic failed 15/27 subchecks but does not fail default mode. Strict mode exits 1 on that diagnostic. |
+
+Both browser/CLI versions accept 14 extensions: PNG/JPEG; M4A/MP3/WAV;
+MP4/AVI/MOV; and MPEG-2 variants. The HTTP metadata API currently supports
+PNG/JPEG/WAV/MP3/MP4 only. FH-v1 is a standalone long-form audio path, not an
+API/browser algorithm. Each path's output encoding and detection limitations
+are described in the version-specific guides.
+
+Version 0.5 local benchmark results on the candidate commit: AC-01 20/20
+positive and 4/4 rejection; AC-02 21/21 and 4/4; AC-03 17/17 and 2/2; AC-04
+100/100. Supplementary transformation robustness was 10/50 (20%) and applies
+to the metadata implementation. Coverage was 84.68% combined, 87.01% statement,
+and 76.02% branch. These are local results, not V0.5 GitHub Actions or deployed
+service evidence. Full details and exact artifacts are in the
+[verification register](final-verification-evidence.md).
+
+**Contract discrepancy requiring team confirmation:** the checked-in
+`system_service/openapi.yaml` and implementation accept optional text
+`payload` and use metadata marking. This differs from the survey fields
+(`ai_status`, repeated `ai_tools`) in the shared project contract. Do not edit
+a protected shared contract unilaterally or claim conformance until the pod
+confirms which contract governs the final release.
+
+## 1.2 Purpose and status definitions
 
 This matrix traces the four original pod requirements to their acceptance criteria, implementation, verification tests, observed results and remaining deviations. It preserves the original acceptance criteria rather than silently replacing them with the behavior of the current implementation. The metadata-based API and the legacy browser workflow are evaluated separately where their behavior differs.
 
@@ -17,7 +58,7 @@ This matrix traces the four original pod requirements to their acceptance criter
 
 The rows below summarize the specification. The identifiers are unchanged. Supplemental checks in Section 4 are not new pod requirements or acceptance criteria.
 
-## 2. Requirements verification matrix
+## 2. Historical Version 0.4 requirements verification matrix
 
 | Requirement and source | Original acceptance criterion | Implementation and interface | Verification evidence | Assessment and remaining work |
 |---|---|---|---|---|

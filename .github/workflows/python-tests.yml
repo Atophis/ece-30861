@@ -56,7 +56,15 @@ jobs:
           if [ -f .coverage ]; then
             coverage report -m --omit="*/testing/*,*/test_*.py,*/docs/*" | tee ci-artifacts/coverage.txt
             coverage json --omit="*/testing/*,*/test_*.py,*/docs/*" -o ci-artifacts/coverage.json
-            coverage html --omit="*/testing/*,*/test_*.py,*/docs/*" -d ci-artifacts/coverage-html
+            python - <<'PY' | tee ci-artifacts/coverage-metrics.txt
+          import json
+          totals = json.load(open("ci-artifacts/coverage.json", encoding="utf-8"))["totals"]
+          statements = 100 * totals["covered_lines"] / totals["num_statements"]
+          branches = 100 * totals["covered_branches"] / totals["num_branches"]
+          print(f"Statement coverage: {statements:.2f}%")
+          print(f"Branch coverage: {branches:.2f}%")
+          print(f"Combined coverage.py coverage: {totals['percent_covered']:.2f}%")
+          PY
           fi
 
       - name: Upload regression and coverage evidence
@@ -65,6 +73,105 @@ jobs:
         with:
           name: regression-and-coverage
           path: Version_0.4/ci-artifacts/
+          if-no-files-found: warn
+
+  regression-tests-v05:
+    name: Version 0.5 Regression Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Version_0.5
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Version_0.5/requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install coverage
+          mkdir -p ci-artifacts
+      - name: Run full regression, unit, integration, and contract suites
+        run: |
+          coverage run --branch --source=. tester.py --all --report ci-artifacts/all-results.json 2>&1 | tee ci-artifacts/all-tests.log
+      - name: Run default and strict local HTTP suites
+        run: |
+          default_status=0
+          python -m testing.run_http_suite > ci-artifacts/http-suite-default.txt 2>&1 || default_status=$?
+          cat ci-artifacts/http-suite-default.txt
+          strict_status=0
+          python -m testing.run_http_suite --strict > ci-artifacts/http-suite-strict.txt 2>&1 || strict_status=$?
+          cat ci-artifacts/http-suite-strict.txt
+          python - "$default_status" "$strict_status" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          def counts(path, label):
+              text = Path(path).read_text(encoding="utf-8")
+              match = re.search(
+                  rf"^{label}\s+(\d+)/(\d+) passed, (\d+) failed, "
+                  r"(\d+) errors, (\d+) skipped$",
+                  text,
+                  re.MULTILINE,
+              )
+              if match is None:
+                  raise SystemExit(f"Missing {label} summary in {path}")
+              if "watermark-persistence* " not in text:
+                  raise SystemExit(f"Missing watermark-persistence diagnostic in {path}")
+              return tuple(map(int, match.groups()))
+
+          default_status, strict_status = map(int, sys.argv[1:])
+          required = counts("ci-artifacts/http-suite-default.txt", "Required")
+          diagnostic = counts("ci-artifacts/http-suite-default.txt", r"Diagnostic\*")
+          strict_required = counts("ci-artifacts/http-suite-strict.txt", "Required")
+          strict_diagnostic = counts("ci-artifacts/http-suite-strict.txt", r"Diagnostic\*")
+          if required[0] != required[1] or any(required[2:]) or default_status != 0:
+              raise SystemExit("Default HTTP suite did not pass all required cases.")
+          if strict_required != required:
+              raise SystemExit("Required-case outcomes changed between default and strict runs.")
+          if diagnostic != strict_diagnostic:
+              raise SystemExit("Diagnostic outcomes changed between default and strict runs.")
+          all_passed = diagnostic[0] == diagnostic[1] and not any(diagnostic[2:])
+          expected_strict = 0 if all_passed else 1
+          if strict_status != expected_strict:
+              raise SystemExit(
+                  f"Strict exit {strict_status} did not match diagnostic outcome "
+                  f"(expected {expected_strict})."
+              )
+          print(f"Required cases: {required[0]}/{required[1]} passed.")
+          print(f"Diagnostic cases: {diagnostic[0]}/{diagnostic[1]} passed.")
+          print(f"Default exit: {default_status}; strict exit: {strict_status}.")
+          PY
+      - name: Generate coverage reports
+        if: always()
+        run: |
+          if [ -f .coverage ]; then
+            coverage report -m --omit="*/testing/*,*/test_*.py,*/docs/*" | tee ci-artifacts/coverage.txt
+            coverage json --omit="*/testing/*,*/test_*.py,*/docs/*" -o ci-artifacts/coverage.json
+            python - <<'PY' | tee ci-artifacts/coverage-metrics.txt
+          import json
+          totals = json.load(open("ci-artifacts/coverage.json", encoding="utf-8"))["totals"]
+          statements = 100 * totals["covered_lines"] / totals["num_statements"]
+          branches = 100 * totals["covered_branches"] / totals["num_branches"]
+          print(f"Statement coverage: {statements:.2f}%")
+          print(f"Branch coverage: {branches:.2f}%")
+          print(f"Combined coverage.py coverage: {totals['percent_covered']:.2f}%")
+          PY
+          fi
+      - name: Upload Version 0.5 regression and coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: version-0.5-regression-and-coverage
+          path: Version_0.5/ci-artifacts/
           if-no-files-found: warn
 
   detection-benchmark:
@@ -113,6 +220,41 @@ jobs:
           path: Version_0.4/ci-artifacts/
           if-no-files-found: warn
 
+  detection-benchmark-v05:
+    name: Version 0.5 AC-04 Detection Accuracy Benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Version_0.5
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Version_0.5/requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          mkdir -p ci-artifacts
+      - name: Run benchmark unit tests
+        run: python -m unittest testing.test_detection_benchmark -v
+      - name: Run AC-04 benchmark and supplementary robustness experiment
+        run: |
+          python -m testing.detection_benchmark --robustness --output ci-artifacts/detection-results.json 2>&1 | tee ci-artifacts/benchmark.log
+      - name: Upload Version 0.5 benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: version-0.5-ac04-benchmark-results
+          path: Version_0.5/ci-artifacts/
+          if-no-files-found: warn
+
   static-checks:
     name: Static Analysis and Dependency Security
     runs-on: ubuntu-latest
@@ -156,4 +298,40 @@ jobs:
         with:
           name: static-analysis-results
           path: Version_0.4/ci-artifacts/
+          if-no-files-found: warn
+
+  static-checks-v05:
+    name: Version 0.5 Static Analysis and Dependency Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Version_0.5
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Version_0.5/requirements.txt
+      - name: Install analysis tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install ruff pip-audit
+          mkdir -p ci-artifacts
+      - name: Run Ruff
+        run: ruff check . --select E4,E7,E9,F 2>&1 | tee ci-artifacts/ruff.txt
+      - name: Audit dependency vulnerabilities
+        if: success() || failure()
+        run: pip-audit -f json -o ci-artifacts/dependency-audit.json
+      - name: Upload Version 0.5 static analysis evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: version-0.5-static-analysis-results
+          path: Version_0.5/ci-artifacts/
           if-no-files-found: warn

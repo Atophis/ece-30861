@@ -1,0 +1,189 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+test_blocked_hop_cannot_publish_a_gap (test_audio_fh.AudioFileTests.test_blocked_hop_cannot_publish_a_gap) ... ok
+test_clean_controls_and_silence (test_audio_fh.AudioFileTests.test_clean_controls_and_silence) ... ok
+test_cleaned_sequence_preserves_conflicts_and_missing_symbols (test_audio_fh.AudioFileTests.test_cleaned_sequence_preserves_conflicts_and_missing_symbols) ... ok
+test_complementary_erasures_need_two_distinct_cores (test_audio_fh.AudioFileTests.test_complementary_erasures_need_two_distinct_cores) ... ok
+test_conflicting_extension_order_is_inconclusive (test_audio_fh.AudioFileTests.test_conflicting_extension_order_is_inconclusive) ... ok
+test_encoding_and_detection_duration_boundaries (test_audio_fh.AudioFileTests.test_encoding_and_detection_duration_boundaries) ... ok
+test_failed_write_preserves_existing_destination_and_source (test_audio_fh.AudioFileTests.test_failed_write_preserves_existing_destination_and_source) ... ok
+test_flac_streaminfo_must_agree_with_decoded_frames (test_audio_fh.AudioFileTests.test_flac_streaminfo_must_agree_with_decoded_frames) ... ok
+test_long_encodes_and_post_cap_signal (test_audio_fh.AudioFileTests.test_long_encodes_and_post_cap_signal) ... skipped 'set ECE30861_LONG_AUDIO_TESTS=1 to exercise full-length files'
+test_lossless_roundtrip_and_short_flac_rejection (test_audio_fh.AudioFileTests.test_lossless_roundtrip_and_short_flac_rejection) ... ok
+test_malformed_and_unsupported_audio (test_audio_fh.AudioFileTests.test_malformed_and_unsupported_audio) ... ok
+test_partial_marker_does_not_score_as_complete (test_audio_fh.AudioFileTests.test_partial_marker_does_not_score_as_complete) ... ok
+test_quiet_hops_headroom_and_stereo_downmix (test_audio_fh.AudioFileTests.test_quiet_hops_headroom_and_stereo_downmix) ... ok
+test_quieter_mark_with_bursts_and_off_grid_crop (test_audio_fh.AudioFileTests.test_quieter_mark_with_bursts_and_off_grid_crop)
+Only the watermark is attenuated. Each hop also contains a transient. ... ok
+test_short_marked_recordings_are_ineligible_on_both_paths (test_audio_fh.AudioFileTests.test_short_marked_recordings_are_ineligible_on_both_paths) ... ok
+test_stored_watermark_peak_range_for_every_hop (test_audio_fh.AudioFileTests.test_stored_watermark_peak_range_for_every_hop) ... ok
+test_sync_alone_cannot_reconstruct_a_marker (test_audio_fh.AudioFileTests.test_sync_alone_cannot_reconstruct_a_marker) ... ok
+test_sync_phase_separates_competing_tones_after_a_crop (test_audio_fh.AudioFileTests.test_sync_phase_separates_competing_tones_after_a_crop) ... ok
+test_thirty_second_crops_at_start_middle_and_end (test_audio_fh.AudioFileTests.test_thirty_second_crops_at_start_middle_and_end) ... ok
+test_tone_order_cycle_wrap_and_partial_tail_without_time_shift (test_audio_fh.AudioFileTests.test_tone_order_cycle_wrap_and_partial_tail_without_time_shift) ... ok
+test_portable_vectors_and_frame_layout (test_audio_fh.ProtocolTests.test_portable_vectors_and_frame_layout) ... ok
+test_size_by_complete_hops (test_audio_fh.ProtocolTests.test_size_by_complete_hops) ... ok
+test_concurrent_run_and_abort_report (test_cross_team.CrossTeamTests.test_concurrent_run_and_abort_report) ... [2026-12-13 03:30:45,263] ERROR in cross_team: Cross-team tester aborted while running second
+Traceback (most recent call last):
+  File "/home/runner/work/ece-30861/ece-30861/Version_0.4/cross_team.py", line 35, in run_suite
+    result.update(outcome="pass", message=run_case(client))
+                                          ^^^^^^^^^^^^^^^^
+  File "/home/runner/work/ece-30861/ece-30861/Version_0.4/test_cross_team.py", line 119, in abort_case
+    raise RuntimeError("Simulated tester failure.")
+RuntimeError: Simulated tester failure.
+ok
+test_job_pending_result_and_session_isolation (test_cross_team.CrossTeamTests.test_job_pending_result_and_session_isolation) ... ok
+test_real_http_round_trip_and_report (test_cross_team.CrossTeamTests.test_real_http_round_trip_and_report) ... ok
+test_rejected_targets_and_forwarded_setup_failure (test_cross_team.CrossTeamTests.test_rejected_targets_and_forwarded_setup_failure) ... ok
+test_scaled_project_file_limit_on_both_upload_routes (test_cross_team.CrossTeamTests.test_scaled_project_file_limit_on_both_upload_routes) ... ok
+test_system_session_errors_and_job_link_resolution (test_cross_team.CrossTeamTests.test_system_session_errors_and_job_link_resolution) ... ok
+test_target_failures_and_coverage_remain_in_completed_report (test_cross_team.CrossTeamTests.test_target_failures_and_coverage_remain_in_completed_report) ... ok
+test_watermark_and_detection_commands (testing.legacy_cases.CommandLineTests.test_watermark_and_detection_commands) ... ok
+test_flask_and_nginx_size_settings_agree (testing.legacy_cases.ConfigurationTests.test_flask_and_nginx_size_settings_agree) ... ok
+test_wsgi_entry_point (testing.legacy_cases.ConfigurationTests.test_wsgi_entry_point) ... ok
+test_below_wavelet_capacity (testing.legacy_cases.ImageTests.test_below_wavelet_capacity) ... ok
+test_file_api_preserves_original_and_refuses_overwrite (testing.legacy_cases.ImageTests.test_file_api_preserves_original_and_refuses_overwrite) ... ok
+test_invalid_inputs_raise_instead_of_returning_false (testing.legacy_cases.ImageTests.test_invalid_inputs_raise_instead_of_returning_false) ... ok
+test_jpeg_encoding_rejects_lost_watermark (testing.legacy_cases.ImageTests.test_jpeg_encoding_rejects_lost_watermark) ... ok
+test_small_images_and_transparency (testing.legacy_cases.ImageTests.test_small_images_and_transparency) ... ok
+test_stock_image_roundtrips (testing.legacy_cases.ImageTests.test_stock_image_roundtrips) ... ok
+test_supported_image_formats (testing.legacy_cases.ImageTests.test_supported_image_formats) ... ok
+test_embedding_order_and_standalone_detectors (testing.test_layered_watermark.LayeredTests.test_embedding_order_and_standalone_detectors) ... ok
+test_legacy_and_minimum_dimensions (testing.test_layered_watermark.LayeredTests.test_legacy_and_minimum_dimensions) ... ok
+test_one_layer_removed_other_survives_and_wrong_key (testing.test_layered_watermark.LayeredTests.test_one_layer_removed_other_survives_and_wrong_key) ... ok
+test_png_patterns_modes_sizes_and_alpha (testing.test_layered_watermark.LayeredTests.test_png_patterns_modes_sizes_and_alpha) ... ok
+test_service_encoded_layers_and_configuration (testing.test_layered_watermark.LayeredTests.test_service_encoded_layers_and_configuration) ... ok
+test_audio_formats (testing.legacy_cases.MediaTests.test_audio_formats) ... ok
+test_audio_marker_avoids_clipping_distortion (testing.legacy_cases.MediaTests.test_audio_marker_avoids_clipping_distortion) ... ok
+test_audio_marker_requires_a_usable_passage (testing.legacy_cases.MediaTests.test_audio_marker_requires_a_usable_passage) ... ok
+test_audio_marker_suppresses_competing_carriers (testing.legacy_cases.MediaTests.test_audio_marker_suppresses_competing_carriers) ... ok
+test_audio_marker_uses_louder_passage_and_skips_quiet_blocks (testing.legacy_cases.MediaTests.test_audio_marker_uses_louder_passage_and_skips_quiet_blocks) ... ok
+test_detection_recognizes_earlier_audio_markers (testing.legacy_cases.MediaTests.test_detection_recognizes_earlier_audio_markers) ... ok
+test_invalid_audio_and_video_are_errors (testing.legacy_cases.MediaTests.test_invalid_audio_and_video_are_errors) ... ok
+test_mp3_ultrasonic_retry_handles_hot_and_dense_audio (testing.legacy_cases.MediaTests.test_mp3_ultrasonic_retry_handles_hot_and_dense_audio) ... ok
+test_stock_video_roundtrips (testing.legacy_cases.MediaTests.test_stock_video_roundtrips) ... ok
+test_video_formats_and_optional_audio (testing.legacy_cases.MediaTests.test_video_formats_and_optional_audio) ... ok
+test_flat_images (testing.test_wavelet_watermark.WaveletTests.test_flat_images) ... ok
+test_media_entry_points (testing.test_wavelet_watermark.WaveletTests.test_media_entry_points) ... ok
+test_minimum_capacity_and_transparency (testing.test_wavelet_watermark.WaveletTests.test_minimum_capacity_and_transparency) ... ok
+test_reconstructed_coefficient_margins (testing.test_wavelet_watermark.WaveletTests.test_reconstructed_coefficient_margins) ... ok
+test_round_trip_and_distortion (testing.test_wavelet_watermark.WaveletTests.test_round_trip_and_distortion) ... ok
+test_validation (testing.test_wavelet_watermark.WaveletTests.test_validation) ... ok
+test_file_size_boundary_with_scaled_limits (testing.legacy_cases.WebTests.test_file_size_boundary_with_scaled_limits) ... /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/re/_parser.py:113: ResourceWarning: unclosed file <_io.FileIO name=6 mode='rb+' closefd=True>
+  def __init__(self, state, data=None):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_invalid_uploads_and_download_state (testing.legacy_cases.WebTests.test_invalid_uploads_and_download_state) ... /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/re/_parser.py:240: ResourceWarning: unclosed file <_io.FileIO name=6 mode='rb+' closefd=True>
+  def __next(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/re/_parser.py:240: ResourceWarning: unclosed file <_io.FileIO name=9 mode='rb+' closefd=True>
+  def __next(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/re/_parser.py:240: ResourceWarning: unclosed file <_io.FileIO name=10 mode='rb+' closefd=True>
+  def __next(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_navigation_and_result_links (testing.legacy_cases.WebTests.test_navigation_and_result_links) ... ok
+test_oversized_request_headers_return_413 (testing.legacy_cases.WebTests.test_oversized_request_headers_return_413) ... ok
+test_tester_navigation_and_start (testing.legacy_cases.WebTests.test_tester_navigation_and_start) ... ok
+test_tester_results_and_report (testing.legacy_cases.WebTests.test_tester_results_and_report) ... ok
+test_watermark_download_and_detection_results (testing.legacy_cases.WebTests.test_watermark_download_and_detection_results) ... ok
+test_abort_and_concurrent_requests (tester_service.test_api.TesterLifecycle.test_abort_and_concurrent_requests) ... Tester aborted in broken
+Traceback (most recent call last):
+  File "/home/runner/work/ece-30861/ece-30861/Version_0.4/tester_service/runner.py", line 44, in run_suite
+    message = run_case(client)
+              ^^^^^^^^^^^^^^^^
+  File "/home/runner/work/ece-30861/ece-30861/Version_0.4/tester_service/test_api.py", line 112, in fail_tester
+    raise RuntimeError("Simulated tester abort.")
+RuntimeError: Simulated tester abort.
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/yaml/scanner.py:279: ResourceWarning: unclosed file <_io.BufferedRandom name=8>
+  def stale_possible_simple_keys(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/yaml/scanner.py:279: ResourceWarning: unclosed file <_io.BufferedRandom name=7>
+  def stale_possible_simple_keys(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_bad_input_does_not_contact_target (tester_service.test_api.TesterLifecycle.test_bad_input_does_not_contact_target) ... ok
+test_forwarded_setup_failure_and_mismatched_id (tester_service.test_api.TesterLifecycle.test_forwarded_setup_failure_and_mismatched_id) ... ok
+test_interrupted_process_report_available_after_lease_expiration (tester_service.test_api.TesterLifecycle.test_interrupted_process_report_available_after_lease_expiration) ... ok
+test_pass_fail_system_and_transport_errors_do_not_abort (tester_service.test_api.TesterLifecycle.test_pass_fail_system_and_transport_errors_do_not_abort) ... ok
+test_served_openapi_includes_lifecycle_contract (tester_service.test_api.TesterLifecycle.test_served_openapi_includes_lifecycle_contract) ... ok
+test_both_suites_append_the_same_five_unique_ids (tester_service.test_shared_cases.SharedCaseTests.test_both_suites_append_the_same_five_unique_ids) ... ok
+test_http_400_without_project_error_fields_is_not_a_pass (tester_service.test_shared_cases.SharedCaseTests.test_http_400_without_project_error_fields_is_not_a_pass) ... ok
+test_negative_cases_use_valid_profile_fields_and_both_routes (tester_service.test_shared_cases.SharedCaseTests.test_negative_cases_use_valid_profile_fields_and_both_routes) ... ok
+test_repeatable_download_passes_identical_bytes_and_checks_profile_payload (tester_service.test_shared_cases.SharedCaseTests.test_repeatable_download_passes_identical_bytes_and_checks_profile_payload) ... ok
+test_repeatable_download_rejects_changed_but_decodable_png_bytes (tester_service.test_shared_cases.SharedCaseTests.test_repeatable_download_rejects_changed_but_decodable_png_bytes) ... ok
+test_repeatable_download_rejects_incorrect_recovered_payload (tester_service.test_shared_cases.SharedCaseTests.test_repeatable_download_rejects_incorrect_recovered_payload) ... ok
+test_unexpected_negative_status_is_a_failed_runner_result (tester_service.test_shared_cases.SharedCaseTests.test_unexpected_negative_status_is_a_failed_runner_result) ... ok
+test_conflicting_file_arguments_are_rejected_before_sending (tester_service.test_shared_client.SharedClientMultipartTests.test_conflicting_file_arguments_are_rejected_before_sending) ... ok
+test_empty_files_collection_still_sends_multipart_body (tester_service.test_shared_client.SharedClientMultipartTests.test_empty_files_collection_still_sends_multipart_body) ... ok
+test_repeated_file_fields_with_duplicate_names_preserve_both_bodies (tester_service.test_shared_client.SharedClientMultipartTests.test_repeated_file_fields_with_duplicate_names_preserve_both_bodies) ... ok
+test_request_sends_all_repeated_file_parts (tester_service.test_shared_client.SharedClientMultipartTests.test_request_sends_all_repeated_file_parts) ... ok
+test_single_file_argument_retains_original_encoding (tester_service.test_shared_client.SharedClientMultipartTests.test_single_file_argument_retains_original_encoding) ... ok
+test_approved_companion_is_normalized_through_session_and_report (tester_service.test_targets.TargetConfigurationTests.test_approved_companion_is_normalized_through_session_and_report) ... ok
+test_default_public_targets_have_independent_reports_and_ownership (tester_service.test_targets.TargetConfigurationTests.test_default_public_targets_have_independent_reports_and_ownership) ... ok
+test_environment_can_restrict_known_companion_before_contact (tester_service.test_targets.TargetConfigurationTests.test_environment_can_restrict_known_companion_before_contact) ... ok
+test_environment_overrides_replace_defaults_and_normalize_both_targets (tester_service.test_targets.TargetConfigurationTests.test_environment_overrides_replace_defaults_and_normalize_both_targets) ... ok
+test_explicit_empty_allowlist_denies_all_despite_environment (tester_service.test_targets.TargetConfigurationTests.test_explicit_empty_allowlist_denies_all_despite_environment) ... ok
+test_explicit_targets_override_environment_and_empty_ownership_is_preserved (tester_service.test_targets.TargetConfigurationTests.test_explicit_targets_override_environment_and_empty_ownership_is_preserved) ... ok
+test_unapproved_target_is_rejected_before_contact (tester_service.test_targets.TargetConfigurationTests.test_unapproved_target_is_rejected_before_contact) ... ok
+test_cli_does_not_print_pass_for_ignored_companion_profile (tester_service.test_verify.VerifyTests.test_cli_does_not_print_pass_for_ignored_companion_profile) ... ok
+test_cli_exports_invalid_body_and_returns_error_without_crashing (tester_service.test_verify.VerifyTests.test_cli_exports_invalid_body_and_returns_error_without_crashing) ... ok
+test_companion_profile_requires_report_to_confirm_opt_in (tester_service.test_verify.VerifyTests.test_companion_profile_requires_report_to_confirm_opt_in) ... ok
+test_invalid_final_report_is_an_error_and_body_is_preserved (tester_service.test_verify.VerifyTests.test_invalid_final_report_is_an_error_and_body_is_preserved) ... ok
+test_prefixed_lifecycle_sends_profile_then_only_session (tester_service.test_verify.VerifyTests.test_prefixed_lifecycle_sends_profile_then_only_session) ... ok
+test_report_polling_deadline_retains_session_without_rerun (tester_service.test_verify.VerifyTests.test_report_polling_deadline_retains_session_without_rerun) ... ok
+test_run_500_recovers_stored_failure_and_preserves_error (tester_service.test_verify.VerifyTests.test_run_500_recovers_stored_failure_and_preserves_error) ... ok
+test_run_timeout_does_not_repeat_post_and_polls_pending_report (tester_service.test_verify.VerifyTests.test_run_timeout_does_not_repeat_post_and_polls_pending_report) ... ok
+test_setup_rejection_is_saved_without_run (tester_service.test_verify.VerifyTests.test_setup_rejection_is_saved_without_run) ... ok
+test_text_profile_allows_legacy_absence_but_rejects_present_mismatch (tester_service.test_verify.VerifyTests.test_text_profile_allows_legacy_absence_but_rejects_present_mismatch) ... ok
+test_companion_download_accepts_explicit_wav_mime_alias (testing.test_companion_profiles.CompanionProfileHttpTests.test_companion_download_accepts_explicit_wav_mime_alias) ... ok
+test_default_download_rejects_wav_mime_alias (testing.test_companion_profiles.CompanionProfileHttpTests.test_default_download_rejects_wav_mime_alias) ... ok
+test_default_text_profile_reports_incompatible_target_as_failure (testing.test_companion_profiles.CompanionProfileHttpTests.test_default_text_profile_reports_incompatible_target_as_failure)
+A target rejecting text payloads must not silently select a new suite. ... ok
+test_explicit_profile_survives_restart_and_run_cannot_replace_it (testing.test_companion_profiles.CompanionProfileHttpTests.test_explicit_profile_survives_restart_and_run_cannot_replace_it) ... ok
+test_invalid_profiles_are_rejected_before_contacting_target (testing.test_companion_profiles.CompanionProfileHttpTests.test_invalid_profiles_are_rejected_before_contacting_target) ... ok
+test_legacy_database_sessions_migrate_to_text_without_rewriting_reports (testing.test_companion_profiles.CompanionProfileHttpTests.test_legacy_database_sessions_migrate_to_text_without_rewriting_reports) ... ok
+test_one_tester_runs_full_text_suite_on_two_origins_and_prefixes (testing.test_companion_profiles.CompanionProfileHttpTests.test_one_tester_runs_full_text_suite_on_two_origins_and_prefixes) ... ok
+test_confusion_matrix_and_rates (testing.test_detection_benchmark.BenchmarkTests.test_confusion_matrix_and_rates) ... ok
+test_detector_error_or_non_boolean_is_not_a_negative (testing.test_detection_benchmark.BenchmarkTests.test_detector_error_or_non_boolean_is_not_a_negative) ... ok
+test_failed_embed_and_false_positive_preserve_labels (testing.test_detection_benchmark.BenchmarkTests.test_failed_embed_and_false_positive_preserve_labels) ... ok
+test_http_round_trip_under_prefix (testing.test_detection_benchmark.BenchmarkTests.test_http_round_trip_under_prefix) ... ok
+test_manifest (testing.test_detection_benchmark.BenchmarkTests.test_manifest) ... ok
+test_missing_source_counts_both_cases (testing.test_detection_benchmark.BenchmarkTests.test_missing_source_counts_both_cases) ... ok
+test_threshold_inclusive_without_rounding (testing.test_detection_benchmark.BenchmarkTests.test_threshold_inclusive_without_rounding) ... ok
+test_embedding_order_and_standalone_detectors (testing.test_layered_watermark.LayeredTests.test_embedding_order_and_standalone_detectors) ... ok
+test_legacy_and_minimum_dimensions (testing.test_layered_watermark.LayeredTests.test_legacy_and_minimum_dimensions) ... ok
+test_one_layer_removed_other_survives_and_wrong_key (testing.test_layered_watermark.LayeredTests.test_one_layer_removed_other_survives_and_wrong_key) ... ok
+test_png_patterns_modes_sizes_and_alpha (testing.test_layered_watermark.LayeredTests.test_png_patterns_modes_sizes_and_alpha) ... ok
+test_service_encoded_layers_and_configuration (testing.test_layered_watermark.LayeredTests.test_service_encoded_layers_and_configuration) ... ok
+test_generation_errors_remain_in_denominator (testing.test_marking_benchmark.MarkingBenchmarkTests.test_generation_errors_remain_in_denominator) ... ok
+test_independent_image_oracle (testing.test_marking_benchmark.MarkingBenchmarkTests.test_independent_image_oracle) ... ok
+test_manifest_includes_all_formats_and_boundaries (testing.test_marking_benchmark.MarkingBenchmarkTests.test_manifest_includes_all_formats_and_boundaries) ... ok
+test_manual_review_is_not_claimed_by_automatic_pass (testing.test_marking_benchmark.MarkingBenchmarkTests.test_manual_review_is_not_claimed_by_automatic_pass) ... ok
+test_remote_rejection_does_not_count_server_failure (testing.test_marking_benchmark.MarkingBenchmarkTests.test_remote_rejection_does_not_count_server_failure) ... ok
+test_wrong_payload_and_changed_pixels_fail (testing.test_marking_benchmark.MarkingBenchmarkTests.test_wrong_payload_and_changed_pixels_fail) ... ok
+test_diagnostic_failure_is_visible_and_only_gates_strict_mode (testing.test_service_pair.ServicePairTests.test_diagnostic_failure_is_visible_and_only_gates_strict_mode) ... ok
+test_setup_run_and_retrieve_across_two_origins (testing.test_service_pair.ServicePairTests.test_setup_run_and_retrieve_across_two_origins) ... ok
+test_png_roundtrip_locality_alpha_and_key (testing.test_spread_spectrum_watermark.SpreadSpectrumTests.test_png_roundtrip_locality_alpha_and_key) ... ok
+test_saturated_and_transparent_images (testing.test_spread_spectrum_watermark.SpreadSpectrumTests.test_saturated_and_transparent_images) ... ok
+test_validation (testing.test_spread_spectrum_watermark.SpreadSpectrumTests.test_validation) ... ok
+test_all_formats_preserve_playback_and_unicode_payload (testing.test_system_media.SystemMediaTests.test_all_formats_preserve_playback_and_unicode_payload) ... ok
+test_invalid_files_and_payload (testing.test_system_media.SystemMediaTests.test_invalid_files_and_payload) ... ok
+test_external_sessions_and_anonymous_jobs_keep_separate_results (testing.test_system_service.SystemHttpTests.test_external_sessions_and_anonymous_jobs_keep_separate_results) ... ok
+test_invalid_media_and_payload (testing.test_system_service.SystemHttpTests.test_invalid_media_and_payload) ... ok
+test_scoped_job_links_pending_result_and_roundtrip (testing.test_system_service.SystemHttpTests.test_scoped_job_links_pending_result_and_roundtrip) ... ok
+test_served_schema_describes_the_mounted_contract (testing.test_system_service.SystemHttpTests.test_served_schema_describes_the_mounted_contract) ... ok
+test_unknown_external_session_header_is_not_registered_implicitly (testing.test_system_service.SystemHttpTests.test_unknown_external_session_header_is_not_registered_implicitly) ... ok
+test_upload_limit_checks_actual_bytes_on_both_routes (testing.test_system_service.SystemHttpTests.test_upload_limit_checks_actual_bytes_on_both_routes) ... ok
+test_flat_images (testing.test_wavelet_watermark.WaveletTests.test_flat_images) ... ok
+test_media_entry_points (testing.test_wavelet_watermark.WaveletTests.test_media_entry_points) ... ok
+test_minimum_capacity_and_transparency (testing.test_wavelet_watermark.WaveletTests.test_minimum_capacity_and_transparency) ... ok
+test_reconstructed_coefficient_margins (testing.test_wavelet_watermark.WaveletTests.test_reconstructed_coefficient_margins) ... ok
+test_round_trip_and_distortion (testing.test_wavelet_watermark.WaveletTests.test_round_trip_and_distortion) ... ok
+test_validation (testing.test_wavelet_watermark.WaveletTests.test_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 146 tests in 43.729s
+
+OK (skipped=1)

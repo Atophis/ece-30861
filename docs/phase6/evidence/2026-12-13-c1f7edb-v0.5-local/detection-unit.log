@@ -1,0 +1,12 @@
+test_confusion_matrix_and_rates (testing.test_detection_benchmark.BenchmarkTests.test_confusion_matrix_and_rates) ... ok
+test_detector_error_or_non_boolean_is_not_a_negative (testing.test_detection_benchmark.BenchmarkTests.test_detector_error_or_non_boolean_is_not_a_negative) ... ok
+test_failed_embed_and_false_positive_preserve_labels (testing.test_detection_benchmark.BenchmarkTests.test_failed_embed_and_false_positive_preserve_labels) ... ok
+test_http_round_trip_under_prefix (testing.test_detection_benchmark.BenchmarkTests.test_http_round_trip_under_prefix) ... ok
+test_manifest (testing.test_detection_benchmark.BenchmarkTests.test_manifest) ... ok
+test_missing_source_counts_both_cases (testing.test_detection_benchmark.BenchmarkTests.test_missing_source_counts_both_cases) ... ok
+test_threshold_inclusive_without_rounding (testing.test_detection_benchmark.BenchmarkTests.test_threshold_inclusive_without_rounding) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.396s
+
+OK

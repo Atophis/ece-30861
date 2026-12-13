@@ -1,11 +1,131 @@
 # Phase 6 — Final verification evidence register
 
-**System:** AIMark, Version 0.4
-**Evidence date:** December 12, 2026
-**Integrated source tested:** `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768)
-**Environment:** GitHub Actions, Ubuntu, Python 3.12.16 for the December 12 test jobs.
+**System:** AIMark Version 0.5 candidate and retained Version 0.4 baseline
 
-This register consolidates the latest source-level verification evidence for the Phase 6 report. It distinguishes automated acceptance checks from qualitative/manual conditions and from service deployment testing. CI results below were run on the integrated source commit; they do not establish that the production deployment was tested.
+**Reconciled:** December 13, 2026
+
+**Candidate source reviewed:** `main`, commit [`c1f7edb410ab49a7c1d045111e36351e78197a45`](https://github.com/LVilleg/ece-30861/commit/c1f7edb410ab49a7c1d045111e36351e78197a45).
+
+**Release identity:** Version 0.5 is the newer repository-evidenced candidate, not a formally confirmed final release. Deployment identity remains unverified.
+
+This register is authoritative for the evidence available in this checkout. It
+keeps Version 0.4 and Version 0.5 CI evidence separate from Version 0.5 local evidence,
+distinguishes automated checks from qualitative/manual acceptance, and does
+not infer deployment identity from source tests.
+
+## Candidate Version 0.5 — local execution on December 13, 2026
+
+| Item | Recorded evidence |
+|---|---|
+| Tested version and commit | `Version_0.5`; `main`, `c1f7edb410ab49a7c1d045111e36351e78197a45` |
+| Environment | Linux x86_64, Python 3.12.3; dependencies installed from `Version_0.5/requirements.txt`; environment/package inventory retained. |
+| Full local suite | `python tester.py --all --report all-results.json`: **152 run, 151 passed, 1 skipped, 0 failures, 0 errors**. The skip is `test_audio_fh.AudioFileTests.test_long_encodes_and_post_cap_signal`, conditional on `ECE30861_LONG_AUDIO_TESTS=1`. |
+| Legacy regression | `python tester.py --quick --report regression-quick.json`: **35/35 passed**; `python tester.py --report regression-full.json`: **48/48 passed**. |
+| HTTP tester | `python -m testing.run_http_suite`: **16/16 required cases passed**, with visible `watermark-persistence` diagnostic **15/27 subchecks failed**; default exit 0. `--strict`: same diagnostic outcome, exit 1. This diagnostic failure is not hidden or counted as a required-case failure. |
+| AC-01–03 | `python -m unittest testing.test_marking_benchmark -v` and `python -m testing.marking_benchmark --output marking-results.json`: all checks passed. AC-01 20/20 positives + 4/4 rejections; AC-02 21/21 + 4/4; AC-03 17/17 + 2/2. Human-facing conditions remain unverified. |
+| AC-04 and robustness | `python -m unittest testing.test_detection_benchmark -v` and `python -m testing.detection_benchmark --robustness --output detection-results.json`: 100/100 intact classifications; separately, 10/50 (20%) transformed marks detected. Robustness is not included in AC-04. |
+| Coverage | **84.68% combined**, **87.01% statement**, **76.02% branch**, with configured exclusions. |
+| Static checks | `ruff check . --select E4,E7,E9,F`: passed. `pip-audit -f json`: no known vulnerabilities in the scanned environment/dependencies. |
+| Evidence snapshot | [Version 0.5 local artifacts and provenance](evidence/2026-12-13-c1f7edb-v0.5-local/README.md). |
+| CI state | Subsequent PR Actions runs passed on PR head `46a8ccb` (synthetic merge checkout `9ef43c19ad2fa54dc0c966fa26c94b8b646b83f0`); see the separate CI section below. The benchmark-path correction is commit `423901d`; its new Actions runs currently show `action_required` with zero jobs, so no CI result is claimed for that correction. |
+
+These AC benchmarks exercise the metadata-based `system_service/media.py`
+implementation. They do not measure equivalent performance of the browser,
+CLI, wavelet/Fibonacci, ultrasonic audio, video, or standalone FH-v1 paths.
+
+### Version 0.5 PR Actions results — December 13, 2026
+
+The latest completed successful PR workflows before the attribution fix ran
+with PR head `46a8ccba59162b3447b7fb0210ba7040b7478146`. GitHub checked out
+synthetic merge commit `9ef43c19ad2fa54dc0c966fa26c94b8b646b83f0`, whose parents
+are base `c1f7edb410ab49a7c1d045111e36351e78197a45` and that PR head. All eight
+jobs in the Python and marking workflows succeeded:
+
+- [Python Automated Tests run 49131872235](https://github.com/LVilleg/ece-30861/actions/runs/49131872235): V0.5 `--all` **152 run, 151 passed, 1 skipped, 0 failures/errors**. The skip is `test_audio_fh.AudioFileTests.test_long_encodes_and_post_cap_signal`, enabled with `ECE30861_LONG_AUDIO_TESTS=1`. V0.4 regression, AC-04, and static-analysis jobs also succeeded.
+- The V0.5 local HTTP checks reported **16/16 required cases passed**; the visible `watermark-persistence` diagnostic failed **15/27 subchecks**. Default mode exited 0; strict mode exited 1, as designed.
+- V0.5 coverage: **87.01% statement**, **76.02% branch**, **84.68% combined**. V0.5 Ruff passed; pip-audit reported no known vulnerabilities among 61 scanned dependencies.
+- [AC-01–03 Marking Benchmark run 49131872236](https://github.com/LVilleg/ece-30861/actions/runs/49131872236): AC-01 **20/20 positives + 4/4 rejections**, AC-02 **21/21 + 4/4**, and AC-03 **17/17 + 2/2**. Automated checks passed; human-facing acceptance remains unverified.
+- The same Python workflow's V0.5 AC-04 job reported **100/100** classifications; the separate robustness experiment reported **10/50 (20%)**. It is not included in AC-04.
+- Downloadable evidence: [V0.5 regression and coverage](https://github.com/LVilleg/ece-30861/actions/runs/49131872235/artifacts/16683119354), [AC-04 and robustness](https://github.com/LVilleg/ece-30861/actions/runs/49131872235/artifacts/16684070743), [Ruff and pip-audit](https://github.com/LVilleg/ece-30861/actions/runs/49131872235/artifacts/16683403967), and [AC-01–03 marking](https://github.com/LVilleg/ece-30861/actions/runs/49131872236/artifacts/16684130149).
+
+The V0.5 benchmark JSON artifacts from these successful Actions runs still
+contain the historical hardcoded `Version_0.4/system_service/media.py`
+implementation label. Their commands executed from Version 0.5 and imported
+Version 0.5's media module; the defect was attribution-only. The reports are
+not silently rewritten. The corrected local rerun, with accurate JSON labels
+and 15 focused tests, is documented in the
+[attribution-fix evidence snapshot](evidence/2026-12-13-423901d-v0.5-attribution/README.md).
+
+After commit `423901d6a0527fdf51fbc0e153084ed01fcba427`, new push and PR
+workflow runs [49132720553](https://github.com/LVilleg/ece-30861/actions/runs/49132720553),
+[49132720584](https://github.com/LVilleg/ece-30861/actions/runs/49132720584),
+[49132724273](https://github.com/LVilleg/ece-30861/actions/runs/49132724273), and
+[49132724416](https://github.com/LVilleg/ece-30861/actions/runs/49132724416)
+reported `action_required` with zero jobs. No CI result is claimed for the
+attribution fix; its focused unit tests and benchmark reruns were performed
+locally at the recorded commit. The subsequent documentation/evidence commit
+`bb7012cf728f359450c4ff099ae2218f7cb0a040` also triggered four runs:
+[Python push](https://github.com/LVilleg/ece-30861/actions/runs/49133110129),
+[marking push](https://github.com/LVilleg/ece-30861/actions/runs/49133110074),
+[Python PR](https://github.com/LVilleg/ece-30861/actions/runs/49133114475), and
+[marking PR](https://github.com/LVilleg/ece-30861/actions/runs/49133114505).
+These likewise report `action_required` with zero jobs. Thus the current PR
+head at that point had no completed CI result. The latest checked PR head,
+`b204b5a64a0af6e04d5d0fbb4d65b7d172e07eb1`, triggered
+[Python PR run 49133246226](https://github.com/LVilleg/ece-30861/actions/runs/49133246226)
+and [marking PR run 49133246213](https://github.com/LVilleg/ece-30861/actions/runs/49133246213);
+both report `action_required` with zero jobs. The matching push runs
+[49133239855](https://github.com/LVilleg/ece-30861/actions/runs/49133239855)
+and [49133239746](https://github.com/LVilleg/ece-30861/actions/runs/49133239746)
+have the same state. No CI result is available for the latest PR head; the last
+completed successful CI remains the pre-fix `46a8ccb` run above.
+
+### Historical Version 0.5 report-label correction
+
+The original local evidence snapshot for commit `c1f7edb410ab49a7c1d045111e36351e78197a45`
+and the pre-fix Actions artifacts above retain their generated JSON unchanged.
+Their `implementation` field incorrectly names the Version 0.4 media module;
+the benchmark code imported Version 0.5's module. See the historical
+[V0.5 local evidence note](evidence/2026-12-13-c1f7edb-v0.5-local/README.md)
+and the corrected [rerun evidence](evidence/2026-12-13-423901d-v0.5-attribution/README.md).
+
+## Version 0.4 main-commit CI snapshot — December 13, 2026
+
+The preserved main-commit workflow artifacts are for `Version_0.4`,
+`main`, commit `c1f7edb410ab49a7c1d045111e36351e78197a45`, on GitHub Actions
+Ubuntu/Python 3.12:
+
+- [AC-01–03 workflow run 49061847181](https://github.com/LVilleg/ece-30861/actions/runs/49061847181) passed: AC-01 20/20 positives and 4/4 rejections; AC-02 21/21 and 4/4; AC-03 17/17 and 2/2.
+- [Python tests, AC-04, static-analysis run 49061847135](https://github.com/LVilleg/ece-30861/actions/runs/49061847135) passed. Regression: **146 tests, 145 passed, 1 skipped, no failures/errors**; legacy `tester.py`: **38/38 passed**. The skip is the conditional full-length FH-v1 audio test.
+- AC-04: **100/100** classifications. Supplementary robustness: **10/50 (20%)**.
+- Coverage: **82.00% combined**, **84.31% statement**, **73.72% branch**.
+- Configured Ruff checks passed; pip-audit reported no known vulnerabilities in the scanned Python dependencies.
+- Archived logs and JSON: [Version 0.4 Actions snapshot](evidence/2026-12-13-c1f7edb-v0.4-actions/README.md).
+
+The later PR workflows in the preceding section also reran the Version 0.4
+regression, AC-01–04, and static-analysis jobs; all succeeded on the PR merge
+checkout. Their V0.5 artifacts are linked there. The V0.4 main-commit snapshot
+above remains separately preserved.
+
+The existing Version 0.4-specific sections below retain and detail earlier
+evidence for commit `ec0ea04b59b5cf1a0b39fbf0973b73155c533768`. Do not replace
+those historical reports with the newer `c1f7edb` results or attribute the
+newer results to the older SHA.
+
+## Cross-team HTTP execution evidence
+
+| Suite owner/profile/date | Target and target release identity | Reported results | Contract mismatch / gap |
+|---|---|---|---|
+| AIMark-owned tester, report format 1.0.0 / `text-v1`, 2026-11-21 18:21 UTC | AIMark Elastic Beanstalk `/system`; deployed release SHA unknown. Tester URL in artifact is loopback `127.0.0.1:8001`; tester source SHA not recorded. | 15 pass, 0 fail/error/skip. Report: [`aimark-report.json`](../../Version_0.5/aimark-report.json). | November evidence, not the unverified December claim; this profile predates the current 17-case default. |
+| AIMark-owned tester, report format 1.0.0 / `companion-survey-v1`, 2026-11-21 18:22 UTC | Companion Lightsail `/system`; deployed release SHA unknown. Tester source SHA not recorded. | 13 pass, 2 fail, 0 error/skip. `malformed-upload` and `multiple-files` accepted HTTP 202 instead of expected 400. Report: [`companion-report.json`](../../Version_0.5/companion-report.json). | Compatibility profile only; not full shared-contract or cross-detector conformance. |
+| AIMark-owned tester, report format 1.0.0 / strict `text-v1`, 2026-11-21 18:21 UTC | Companion Lightsail `/system`; deployed release SHA unknown. Tester source SHA not recorded. | 7 pass, 8 fail, 0 error/skip. Multiple uploads returned HTTP 400 instead of expected 202; `multiple-files` returned 200 instead of 400. Report: [`companion-strict-report.json`](../../Version_0.5/companion-strict-report.json). | Optional-text profile is not compatible with observed companion survey behavior. |
+
+The Version 0.5 README also describes December 12 suite counts of 16/1 and
+13/2. Matching dated JSON or raw logs were not found; those counts remain
+unverified. Its separate read-only `OPTIONS /tester/run-all` observation does
+not demonstrate a suite pass or deployed commit. Reverse-direction execution
+with the companion's own tester remains blocked because its confirmed tester
+URL and report are unavailable.
 
 ## Release and execution identity
 

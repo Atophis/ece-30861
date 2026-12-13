@@ -1,0 +1,11 @@
+test_generation_errors_remain_in_denominator (testing.test_marking_benchmark.MarkingBenchmarkTests.test_generation_errors_remain_in_denominator) ... ok
+test_independent_image_oracle (testing.test_marking_benchmark.MarkingBenchmarkTests.test_independent_image_oracle) ... ok
+test_manifest_includes_all_formats_and_boundaries (testing.test_marking_benchmark.MarkingBenchmarkTests.test_manifest_includes_all_formats_and_boundaries) ... ok
+test_manual_review_is_not_claimed_by_automatic_pass (testing.test_marking_benchmark.MarkingBenchmarkTests.test_manual_review_is_not_claimed_by_automatic_pass) ... ok
+test_remote_rejection_does_not_count_server_failure (testing.test_marking_benchmark.MarkingBenchmarkTests.test_remote_rejection_does_not_count_server_failure) ... ok
+test_wrong_payload_and_changed_pixels_fail (testing.test_marking_benchmark.MarkingBenchmarkTests.test_wrong_payload_and_changed_pixels_fail) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.006s
+
+OK

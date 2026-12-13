@@ -1,0 +1,100 @@
+Target  http://service-1.test
+Session 02b65002-994a-46a0-bf91-817f87441c3c
+
+Test                   Result  Details
+------------------------------------------------------------------------------------------------------------------------
+health                 PASS    Health endpoint returned HTTP 200 with a status.
+roundtrip-png          PASS    Clean PNG tested negative. Its marked download decoded as PNG and tested positive.
+roundtrip-jpeg         PASS    Clean JPEG tested negative. Its marked download decoded as JPEG and tested positive.
+roundtrip-wav          PASS    Clean WAV tested negative. Its marked download decoded as WAV and tested positive.
+roundtrip-mp3          PASS    Clean MP3 tested negative. Its marked download decoded as MP3 and tested positive.
+roundtrip-mp4          PASS    Clean MP4 tested negative. Its marked download decoded as MP4 and tested positive.
+independent-jobs       PASS    Two jobs on the same image retained their own IDs and payloads.
+malformed-upload       PASS    Missing files and a 65-character payload returned HTTP 400 with project errors.
+unsupported-media      PASS    Both upload routes rejected GIF with HTTP 415 and a project error.
+unknown-job            PASS    Status and result endpoints returned HTTP 404 for an unknown job UUID.
+file-type-mismatch     PASS    32 uploads checked on both routes, 0 unexpected responses.
+watermark-persistence* FAIL    Diagnostic only. 15/27 checks failed.
+empty-upload           PASS    Both upload routes rejected an empty PNG file with HTTP 400 and a project error.
+corrupt-image          PASS    Both upload routes rejected a truncated PNG file with HTTP 400 and a project error.
+multiple-files         PASS    Both upload routes rejected two file parts with HTTP 400 and a project error.
+mismatched-image-format PASS    Both upload routes rejected JPEG contents named as a PNG file with HTTP 400 and a
+                                project error.
+repeatable-download    PASS    Two GET downloads of one completed PNG job returned identical decodable bytes and the
+                               expected watermark.
+
+Required     16/16 passed, 0 failed, 0 errors, 0 skipped
+Diagnostic*  0/1 passed, 1 failed, 0 errors, 0 skipped
+* Diagnostics do not affect the exit code unless you use --strict.
+
+file-type-mismatch
+The two sample.jpeg rows use the original PNG and its JPEG conversion.
+Content Upload name             Expected  Insert  Detect  Result
+----------------------------------------------------------------
+PNG     sample.jpeg             reject    400     400     PASS
+JPEG    sample.jpeg             accept    202     200     PASS
+PNG     a.jpeg.wav.mp4.mp3.png  accept    202     200     PASS
+JPEG    a.jpeg.wav.mp4.mp3.png  reject    400     400     PASS
+WAV     a.jpeg.wav.mp4.mp3.png  reject    400     400     PASS
+MP4     a.jpeg.wav.mp4.mp3.png  reject    400     400     PASS
+MP3     a.jpeg.wav.mp4.mp3.png  reject    400     400     PASS
+PNG     a.png.wav.mp4.mp3.jpeg  reject    400     400     PASS
+JPEG    a.png.wav.mp4.mp3.jpeg  accept    202     200     PASS
+WAV     a.png.wav.mp4.mp3.jpeg  reject    400     400     PASS
+MP4     a.png.wav.mp4.mp3.jpeg  reject    400     400     PASS
+MP3     a.png.wav.mp4.mp3.jpeg  reject    400     400     PASS
+PNG     a.png.jpeg.mp4.mp3.wav  reject    400     400     PASS
+JPEG    a.png.jpeg.mp4.mp3.wav  reject    400     400     PASS
+WAV     a.png.jpeg.mp4.mp3.wav  accept    202     200     PASS
+MP4     a.png.jpeg.mp4.mp3.wav  reject    400     400     PASS
+MP3     a.png.jpeg.mp4.mp3.wav  reject    400     400     PASS
+PNG     a.png.jpeg.wav.mp3.mp4  reject    400     400     PASS
+JPEG    a.png.jpeg.wav.mp3.mp4  reject    400     400     PASS
+WAV     a.png.jpeg.wav.mp3.mp4  reject    400     400     PASS
+MP4     a.png.jpeg.wav.mp3.mp4  accept    202     200     PASS
+MP3     a.png.jpeg.wav.mp3.mp4  reject    400     400     PASS
+PNG     a.png.jpeg.wav.mp4.mp3  reject    400     400     PASS
+JPEG    a.png.jpeg.wav.mp4.mp3  reject    400     400     PASS
+WAV     a.png.jpeg.wav.mp4.mp3  reject    400     400     PASS
+MP4     a.png.jpeg.wav.mp4.mp3  reject    400     400     PASS
+MP3     a.png.jpeg.wav.mp4.mp3  accept    202     200     PASS
+PNG     a.png.wav.mp4.mp3.jpg   reject    400     400     PASS
+JPEG    a.png.wav.mp4.mp3.jpg   accept    202     200     PASS
+WAV     a.png.wav.mp4.mp3.jpg   reject    400     400     PASS
+MP4     a.png.wav.mp4.mp3.jpg   reject    400     400     PASS
+MP3     a.png.wav.mp4.mp3.jpg   reject    400     400     PASS
+
+watermark-persistence
+P = marked PNG, payload png-8516c77140c6403db0ff599be6881628
+J = marked JPEG, payload jpeg-a6192b54b47946108cf96e2e0ba3e655
+R = rename. C = conversion round and leg. Round 1 starts at WP-04 (P) and WP-07 (J).
+First loss on each affected path - WP-03, WP-04, WP-05, WP-06, WP-07
+ID      Result Src Operation                  Detected Conf.  Payload    Finding
+--------------------------------------------------------------------------------
+WP-01   PASS   -   Clean PNG                  False    0.000  none       clean
+WP-02   PASS   P   Marked PNG                 True     1.000  exact      verified
+WP-03   FAIL   P   PNG -> JPEG Q100           False    0.000  none       lost here
+WP-04   FAIL   P   PNG -> JPEG Q90            False    0.000  none       lost here
+WP-05   FAIL   P   PNG -> JPEG Q75            False    0.000  none       lost here
+WP-06   FAIL   P   PNG -> JPEG Q50            False    0.000  none       lost here
+SRC-J   PASS   J   Marked JPEG                True     1.000  exact      verified
+WP-07   FAIL   J   JPEG -> PNG                False    0.000  none       lost here
+WP-08   FAIL   P   PNG -> JPEG Q90 -> PNG     False    0.000  none       absent after WP-04
+WP-09   PASS   -   Clean PNG -> JPEG Q90      False    0.000  none       clean
+P-R1    PASS   P   Rename copy.png            True     1.000  exact      retained
+P-R2    PASS   P   Rename copy.jpeg.png       True     1.000  exact      retained
+P-R3    PASS   P   Rename wrong.jpeg          -        -      -          rejected HTTP 400
+P-R4    PASS   P   Rename restored.PNG        True     1.000  exact      retained
+J-R1    PASS   J   Rename copy.jpg            True     1.000  exact      retained
+J-R2    PASS   J   Rename copy.png.jpeg       True     1.000  exact      retained
+J-R3    PASS   J   Rename wrong.png           -        -      -          rejected HTTP 400
+J-R4    PASS   J   Rename restored.JPEG       True     1.000  exact      retained
+P-C2a   FAIL   P   PNG -> JPEG Q75            False    0.000  none       absent after WP-04
+P-C2b   FAIL   P   JPEG -> PNG                False    0.000  none       absent after WP-04
+P-C3a   FAIL   P   PNG -> JPEG Q50            False    0.000  none       absent after WP-04
+P-C3b   FAIL   P   JPEG -> PNG                False    0.000  none       absent after WP-04
+J-C1b   FAIL   J   PNG -> JPEG Q90            False    0.000  none       absent after WP-07
+J-C2a   FAIL   J   JPEG -> PNG                False    0.000  none       absent after WP-07
+J-C2b   FAIL   J   PNG -> JPEG Q75            False    0.000  none       absent after WP-07
+J-C3a   FAIL   J   JPEG -> PNG                False    0.000  none       absent after WP-07
+J-C3b   FAIL   J   PNG -> JPEG Q50            False    0.000  none       absent after WP-07

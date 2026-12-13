@@ -1,66 +1,24 @@
-# ece-30861
-ECE 30861 class project
+# AIMark — ECE 30861
 
-## Direct HTTP commands from remote computers
+The repository contains two implemented versions. Version 0.5 is the newer
+release candidate based on committed functionality and documentation, but the
+repository does not record formal team confirmation that it is the final
+submission. Version 0.4 remains independently maintained and is still covered
+by its existing CI jobs.
 
-Use one [complete PowerShell or Bash command](Version_0.5/README.md#send-tests-directly-from-a-remote-computer)
-from any network-connected computer. No repository, Git, downloaded launcher,
-Python client or local server is needed. All requests use the public URLs and
-the selected hosted tester executes on its server; only JSON data is saved locally.
-JSON reports are expanded with a newline between test entries in both terminal
-output and saved reports. The guide also shows how to display multiline logs.
+- [Version 0.5 guide](Version_0.5/README.md): installation, browser/CLI use,
+  HTTP system and tester APIs, local and hosted test instructions.
+- [Version 0.4 guide](Version_0.4/README.md): Version 0.4 behavior and tests.
+- [Phase 6 evidence register](docs/phase6/final-verification-evidence.md):
+  historical Version 0.4 Actions results and Version 0.5 local evidence.
+- [Phase 6 report reconciliation](docs/phase6/report-reconciliation.md):
+  report updates, source references, and outstanding human verification.
 
-The guide contains complete commands for AIMArk self-tests, AIMArk testing the
-companion and the reverse direction. PowerShell commands begin with `& {`, choose
-their mode inside the block, and end with a bare `}`. Copy the whole block; do
-not append a separate `-Mode` line. Reverse commands ask for the companion's
-confirmed tester API address before sending requests. Its `/system` URL is an
-application base, not a known suite-launching runner.
+The hosted-service instructions in the version guides include historical
+deployment observations. They do not establish the currently deployed commit
+or authorize contacting, restarting, or redeploying a production service.
 
-The redeployed `/tester/run-all` route now returns HTTP 200 to OPTIONS with
-`Allow: OPTIONS, POST`; the earlier 404 check is superseded. See the guide for
-the direct one-line curl command. Method availability does not imply all tests pass.
-
-## TODO
-Fix the audio watermark
-Implement new imaging watermark
-Make Rulebook
-Update Error Outputs (File Types, Size)
-File name with multiple ... get correct file function
-
-## We switched from AWS Amplify to AWS Elastic Beanstalk
-This was done so we can use Python to implement our backend.
-Requirements.txt contains only Flask as of now. It will list any third-party Python packages we need to use.
-Application.py exists solely to wrap all app objects as application objects. Elastic Beanstalk expects application objects,
-not app objects. 
-
-## For future updates
-Enter the current version folder: Version_X
-Select all files there
-Compress to zip file
-Upload that zip file into Elastic Beanstalk.
-Zip file should contain:
-Folder for HTML
-Python files
-Requirements.txt
-
-Currently, requirements.zip contains the following:
-    - templates folder
-    - application.py
-    - detection.py
-    - main.py
-    - requiresment.txt
-    - watermark.py
-
-This was uploaded to AWS Elastic Beanstalk. 
-Current URL: http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/
-
-# Supported File Types
-Image: png, jpeg
-Audio: m4a, mp3, wav
-Video: mp4, avi, mov, mpeg-2
-
-# AI Media Watermarking Service — Version 0.5
+# AI Media Watermarking Service — Version 0.5 (detailed guide)
 
 ## Test AIMArk and the companion service
 
@@ -68,13 +26,13 @@ The tester now accepts both the Elastic Beanstalk and Lightsail system bases.
 The original `text-v1` suite remains the default. Select
 `profile: "companion-survey-v1"` during setup to test the companion's observed
 survey and audio interface. Reports retain the profile and any failed cases.
-See [companion commands and live results](docs/companion-verification/README.md)
+See [companion commands and live results](Version_0.5/docs/companion-verification/README.md)
 for Windows and Unix examples, contract differences, and deployment settings.
 Deployment state is independent of this checkout; inspect the public tester schema before selecting a profile.
 
 The `text-v1` profile runs seventeen cases and `companion-survey-v1` runs
 fifteen. Both include five shared upload and download checks. See
-[PC startup commands](docs/companion-verification/PC-STARTUP.md)
+[PC startup commands](Version_0.5/docs/companion-verification/PC-STARTUP.md)
 for PowerShell and Unix setup, foreground startup, and commands for both hosted
 systems. Launcher scripts are available in `scripts/`.
 
@@ -111,7 +69,9 @@ curl --fail --silent --show-error --max-time 30 'http://aimark-env.eba-vhpawqa3.
 
 Select `companion-survey-v1` explicitly for the companion's survey/audio protocol. It does not establish conformance to the optional-text contract. Keep `text-v1` for AIMArk's own optional-text API. Do not silently switch profiles after failures or infer the deployed case count from this README; use the returned report.
 
-In this checkout, the code defines 17 `text-v1` cases and 15 `companion-survey-v1` cases; the descriptive `/test/run` summary in `tester.openapi.yaml` still says fifteen. This documentation update leaves that specification unchanged. The commands use the actual report rather than assuming a case count.
+In this checkout, `text-v1` defines 17 cases and `companion-survey-v1`
+defines 15. The tester OpenAPI describes the selected profile rather than
+assigning one fixed case count to both.
 
 ### PowerShell: choose one setup, then run and retrieve its report
 
@@ -759,15 +719,16 @@ The detection command's exit status does not distinguish found from not found.
 
 ## How the marker works
 
-All formats use one fixed 64-bit identifier, `a6d35c9e71b48f02`. It does not
-contain a user ID, filename, timestamp, or unique record for each upload.
+The browser/CLI and HTTP API use separate marker formats. Their fixed
+signatures are not unique per upload and are not authenticated provenance.
 
-**Images.** The bits form an opaque black-and-white 8-by-8 grid in the upper-left
-corner. Cells are 1 to 4 pixels wide, producing a marker up to 32 by 32 pixels.
-EXIF orientation is applied before marking. PNG transparency is preserved
-outside the marker. JPEG output uses quality 95 with chroma subsampling disabled.
-Detection tries each cell size, requires at least 62 of 64 matching bits, and
-checks that the white and black cells have sufficient brightness contrast.
+**Images.** Version 0.5 still-image marking embeds a fixed signature by
+quantizing Haar vertical-detail coefficients in selected 2-by-2 blocks of the
+blue channel. It preserves dimensions and alpha and verifies the output.
+Detection uses 95% bit agreement, not a calibrated probability. PNG is
+recommended because JPEG re-encoding may damage the coefficients. Version 0.4
+instead layers Fibonacci and Haar image signatures; the missing V0.4 modules
+in V0.5 are an unresolved design/integration question.
 
 **Audio.** FFmpeg decodes the input to 48 kHz PCM. MP3 uses floating-point
 PCM to preserve decoded peaks. The encoder chooses
@@ -792,12 +753,11 @@ lossy encoding, low-pass filtering, or downsampling can remove the mark.
 For an archival copy or if the MP3 or M4A export fails verification, try a
 48 kHz PCM WAV copy of the original.
 
-**Video.** The first video stream gets a Haar watermark on every frame and a
-Fibonacci pixel watermark on its first full-size frame. Detection checks the
-first frame and also recognizes the older grid. The first audio track receives
-the ultrasonic watermark when it is at least 1.28 seconds long. Quiet tracks
-use a low fixed level for the ultrasonic tones. Encoding pads odd dimensions
-to even dimensions and very small frames to the capacity of the two marks.
+**Video.** Each processed frame receives a Haar-detail mark; the first full-size
+frame also receives a Fibonacci pixel-pair mark. Detection examines the first
+frame. When long enough, the first audio track is marked ultrasonically; later
+audio tracks are not retained as separate tracks. Video is re-encoded, and odd
+or small dimensions may be padded.
 
 | Output | Video encoding | Audio encoding |
 | --- | --- | --- |
@@ -816,17 +776,15 @@ file extension does not preserve the original codec settings.
   result does not establish that a file was created by a human.
 - Cropping, resizing, trimming, compression, and other edits can prevent
   detection. The checks expect the marker at its original location or start time.
-- The current web app holds one marked download in module-level variables,
-  shared by clients in the same server process. It has no per-user isolation or
-  concurrency protection. Separate server workers do not share that download.
-- Every new watermark submission clears the previous download before validating
-  the new upload. Restarting the app also loses the download. Detection does not
-  clear it.
-- Uploaded and processed bytes are held in memory. Audio/video processing also
-  uses temporary files, which are cleaned up when processing finishes. There is
-  a 500 MiB file limit and a 501 MiB request limit, with no processing queue or
-  persistent upload store.
-- The browser uses the single-file workflow. The system API stores each job and its download separately.
+- Progress-enabled uploads have per-upload temporary results with one-hour
+  expiry and cleanup on a later upload; identifier-based access is not
+  authentication and expiry is not secure deletion. The standard form fallback
+  still uses shared process-wide download globals, without user isolation.
+- The standalone FH-v1 workflow requires at least 30 seconds; its long-duration
+  test is skipped unless `ECE30861_LONG_AUDIO_TESTS=1` is set.
+- The HTTP system API stores jobs separately. `/tester/run-all` has one active
+  run per instance and a 600-second worker limit; deployed authorization and
+  resource-exhaustion controls remain unverified.
 
 ## Automatic tester
 
@@ -851,12 +809,12 @@ Run the local automatic tester from the project directory:
 .\.venv\Scripts\python.exe tester.py
 ```
 
-The default run uses synthetic samples and the [bundled stock media](testing/fixtures/README.md).
+The default run uses synthetic samples and the [bundled stock media](Version_0.5/testing/fixtures/README.md).
 It checks all 14 accepted
 extensions, watermark/detection round trips, short audio, video frames and
-optional audio, variable frame timing, and delayed audio. The web checks cover
-concurrent uploads, download isolation and expiry, invalid input, and the
-automatic tester's status and report handling. The suite also checks the
+optional first-track audio, variable frame timing, and delayed audio. The web
+checks cover per-upload progress, result storage/expiry, legacy fallback
+behavior, invalid input, and tester status/report handling. The suite checks the
 500 MiB file / 501 MiB request settings against nginx and uses a smaller cap
 to exercise exact size boundaries.
 
@@ -865,7 +823,16 @@ For a faster image/web/configuration/command-line check, or a JSON report:
 ```powershell
 .\.venv\Scripts\python.exe tester.py --quick
 .\.venv\Scripts\python.exe tester.py --report test-report.json
+.\.venv\Scripts\python.exe tester.py --all --report all-results.json
+.\.venv\Scripts\python.exe -m testing.run_http_suite
+.\.venv\Scripts\python.exe -m testing.run_http_suite --strict
 ```
+
+The default HTTP suite fails on required-case failures but may report a failed
+`watermark-persistence` diagnostic with exit 0. Strict mode requires that
+diagnostic to pass. In the recorded local run, all 16 required cases passed,
+the diagnostic failed 15/27 subchecks, and strict mode exited 1. See the
+[evidence register](docs/phase6/final-verification-evidence.md).
 
 The tester prints a pass/fail summary. Exit codes are `0` for success, `1` for
 failed checks, and `2` for setup, command arguments, or report-writing errors.

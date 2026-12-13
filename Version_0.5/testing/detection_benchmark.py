@@ -1,4 +1,4 @@
-"""AC-04 paired detection benchmark. Run from Version_0.4 with python -m testing.detection_benchmark."""
+"""AC-04 paired detection benchmark. Run from Version_0.5 with python -m testing.detection_benchmark."""
 
 import argparse
 from contextlib import nullcontext
@@ -34,6 +34,14 @@ PAYLOAD = "AC-04"
 TRANSFORMS = {"png": "half-size PNG", "jpeg": "JPEG quality 55",
               "wav": "mono 16 kHz PCM", "mp3": "64 kbps MP3",
               "mp4": "H.264 CRF 30"}
+
+
+def implementation_label(base_url=None):
+    if base_url is not None:
+        return base_url
+    module_path = Path(media.__file__).resolve()
+    repository_root = Path(__file__).resolve().parents[2]
+    return module_path.relative_to(repository_root).as_posix()
 
 
 def recipes():
@@ -281,7 +289,7 @@ def main():
     with TemporaryDirectory() as directory, client as connection:
         report = run(HttpSystem(connection) if connection else media, Path(directory), args.robustness)
     report.update(started_utc=date, elapsed_seconds=perf_counter()-start, benchmark_git_sha=git_sha(),
-                  implementation=args.base_url or "Version_0.4/system_service/media.py",
+                  implementation=implementation_label(args.base_url),
                   implementation_git_sha=None if args.base_url else git_sha(),
                   python=platform.python_version(),
                   packages={k: version(k) for k in ("numpy", "Pillow", "mutagen", "imageio-ffmpeg", "httpx")})

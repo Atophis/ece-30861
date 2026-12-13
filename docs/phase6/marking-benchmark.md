@@ -1,7 +1,36 @@
 # Phase 6 — AC-01 to AC-03 marking benchmark
 
-**Integrated-source result (December 12, 2026):** all automated checks passed on AIMark Version 0.4 `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768). The benchmark covers the metadata-based Version 0.4 implementation, not the legacy browser codec. Automated results do not replace manual human-mark inspection.
-It complements the existing AC-04 detection benchmark and the required pod tester.
+**Reconciled result:** Version 0.5 local benchmark on `main`, commit
+[`c1f7edb410ab49a7c1d045111e36351e78197a45`](https://github.com/LVilleg/ece-30861/commit/c1f7edb410ab49a7c1d045111e36351e78197a45),
+passed all automated checks: AC-01 20/20 positives + 4/4 rejections; AC-02
+21/21 + 4/4; AC-03 17/17 + 2/2. Human-facing conditions remain unverified.
+This benchmark exercises the metadata-based `system_service/media.py` path,
+not the browser/CLI wavelet, Fibonacci, ultrasonic-audio or FH-v1 methods.
+Version 0.4's prior CI run is preserved below as historical evidence.
+
+## Version 0.5 local execution — December 13, 2026
+
+The run used Linux x86_64/Python 3.12.3 and dependencies from
+`Version_0.5/requirements.txt`. Commands:
+
+```bash
+python -m unittest testing.test_marking_benchmark -v
+python -m testing.marking_benchmark --output marking-results.json
+```
+
+| Criterion | Positive checks | Rejection checks | Detection | Automated result | Full original criterion |
+|---|---:|---:|---:|---|---|
+| AC-01 — Audio | 20/20 | 4/4 | 20/20 | PASS | Partial: human-detectability not evaluated |
+| AC-02 — Image | 21/21 | 4/4 | 21/21 | PASS | Partial: human-visible inspection not evaluated |
+| AC-03 — Video | 17/17 | 2/2 | 17/17 | PASS | Partial: human-readable mark not evaluated |
+| **Total** | **58/58** | **10/10** | **58/58** | **PASS** | **AC-01–03 remain partial** |
+
+All six benchmark unit tests passed. The JSON report records stable case IDs,
+per-case assertions, environment, and benchmark SHA. Artifacts and provenance:
+[Version 0.5 local evidence](evidence/2026-12-13-c1f7edb-v0.5-local/README.md)
+and [`marking-results.json`](evidence/2026-12-13-c1f7edb-v0.5-local/marking-results.json).
+This was not GitHub Actions, a production service, or manual human-mark
+inspection. New V0.5 CI benchmark results remain pending.
 
 ## Setup and execution
 
