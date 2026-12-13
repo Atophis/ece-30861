@@ -1,4 +1,4 @@
-"""Run the tester against an independently served system using real HTTP."""
+"""Run the tester against the system API on separate virtual HTTP origins."""
 
 from contextlib import redirect_stdout
 from io import StringIO
@@ -6,22 +6,21 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-import httpx
-
 from system_service.api import create_app as create_system
 from tester_service.api import create_app as create_tester
 from tester_service.cases import CASES
-from testing.http_server import serve
+from testing.http_server import http_test_environment
 from testing.run_http_suite import print_results
 
 
 class ServicePairTests(unittest.TestCase):
     def test_setup_run_and_retrieve_across_two_origins(self):
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory() as directory, http_test_environment() as environment:
             root = Path(directory)
-            with serve(create_system(root / "system.sqlite3")) as target:
+            with environment.serve(create_system(root / "system.sqlite3")) as target:
                 tester = create_tester(root / "tester.sqlite3", approved_targets=[target], own_targets=[])
-                with serve(tester) as tester_url, httpx.Client(base_url=tester_url, timeout=60, trust_env=False) as client:
+                with (environment.serve(tester) as tester_url,
+                      environment.client(base_url=tester_url) as client):
                     setup = client.post("/test/setup", json={"target_url": target})
                     self.assertEqual(setup.status_code, 201, setup.text)
                     session = setup.json()

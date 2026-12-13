@@ -207,11 +207,10 @@ Path                     Methods    Behavior
 /detection/not-found     GET        Displays watermarkNotFound.html.
 /tester                  GET        Tester controls or the run selected by ?run=ID.
 /tester/run              POST       Starts full/quick checks and redirects to status.
+/tester/run-all          POST       Runs all suites and streams the terminal JSON report.
 /tester/report/<run_id>   GET        Downloads the run's current JSON summary.
 
-There are ten application URL paths; /detection supports two explicit request
-methods. Flask also provides /assets/<path:filename> for the local stylesheet
-and background image.
+Flask provides /assets/<path:filename> for the local website assets.
 Upload forms use multipart/form-data with the file field named user-file.
 
 A valid detection POST returns HTTP 303 so the result page is opened with GET.
@@ -382,6 +381,14 @@ Video:
 11. AUTOMATIC TESTER
 ====================
 
+Single-request PowerShell mode:
+    After deploying this version, run .\scripts\run-all-tests.ps1 from
+    Version_0.5. It posts once to the public AIMArk /tester/run-all endpoint
+    and prints the JSON report. Use > all-tests.json to save it. The server
+    runs the tests with temporary state and in-process HTTP fixtures. The
+    script rejects loopback URLs. A different active suite returns HTTP 409.
+    See the script for exit codes.
+
 Website mode:
     Select Automatic tester from the watermark or detection page. Choose Full
     or Quick and select Run automatic tester. The status page refreshes every
@@ -420,12 +427,18 @@ Options:
         Runs image, web, progress, automatic tester, configuration, and
         command-line checks without using FFmpeg.
 
+    .\.venv\Scripts\python.exe tester.py --all
+        Adds the discoverable unit, integration, and contract tests to the
+        full local regression suite. Reports include selected test IDs and
+        skip reasons. The full-length audio stress case is enabled by the
+        ECE30861_LONG_AUDIO_TESTS=1 environment setting.
+
     .\.venv\Scripts\python.exe tester.py --report test-report.json
         Also writes a JSON report with the selected mode, outcome, test counts,
         elapsed time, and failure details. The named report is replaced if it
         exists; its parent directory must already exist.
 
-The two options can be combined. Exit status is 0 if all checks pass, 1 if a
+Either mode can be combined with --report. Exit status is 0 if all checks pass, 1 if a
 check fails or errors, and 2 for setup, argument, or report-writing errors.
 Test counts describe groups, including additional per-format subcases.
 

@@ -1,5 +1,294 @@
 # AI Media Watermarking Service — Version 0.5
 
+## Send tests directly from a remote computer
+
+Paste the complete commands below into a terminal on any computer with network access to the public URLs. **No repository, Git, Python client, downloaded launcher, local server, or local media is required.** The HTTP requests tell the selected hosted tester to generate fixtures and execute on its server. Only result/evidence data is written on the calling computer. PowerShell 5.1/7 needs no additional library; Unix Bash needs curl and jq 1.6+ installed.
+
+The complete command creates a fresh session, runs it once, and retrieves its JSON report. Paste the entire block as **one compound console command**. All URL values are inside that block, so it has no dependency on variables from earlier commands. Choose the direction before running it; pasting it again starts another suite.
+
+| Direction | Remote tester | Target system | Selection |
+| --- | --- | --- | --- |
+| AIMArk standalone live API tests | AIMArk `/tester` | AIMArk `/system` | PowerShell `-Mode self`; Bash self invocation below |
+| AIMArk tests companion | AIMArk `/tester` | Companion `/system` | Complete examples below default to this direction |
+| Companion tests AIMArk | Companion's confirmed tester API | AIMArk `/system` | PowerShell `-Mode reverse -CompanionTester URL`; Bash reverse invocation below |
+
+### Windows PowerShell: paste this complete command
+
+This example runs **AIMArk → companion**. It prints JSON, saves UTF-8 `report.json` in a new `remote-test-...` directory, and leaves PowerShell open.
+
+```powershell
+& {
+    param([ValidateSet('self','companion','reverse')][string]$Mode = 'companion', [string]$CompanionTester)
+    $ErrorActionPreference = 'Stop'
+    $global:LASTEXITCODE = 2
+    $Mode = $Mode.ToLowerInvariant()
+    $Tester = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester'
+    $Target = 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system'
+    $Profile = 'text-v1'
+    if ($Mode -eq 'companion') {
+        $Target = 'https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system'
+        $Profile = 'companion-survey-v1'
+    }
+    if ($Mode -eq 'reverse') {
+        $U = $null
+        if (-not $CompanionTester -or -not [Uri]::TryCreate($CompanionTester,[UriKind]::Absolute,[ref]$U) -or $U.Scheme -notin @('http','https') -or $U.UserInfo -or $U.Query -or $U.Fragment -or $U.IsLoopback) { throw 'Supply the confirmed public companion tester URL.' }
+        $HostName = $U.DnsSafeHost.TrimEnd('.')
+        if ($HostName -ieq 'aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com' -or ($HostName -ieq 'watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com' -and $U.AbsolutePath.TrimEnd('/') -ceq '/system')) { throw 'The known companion /system base and AIMArk itself are not companion runners.' }
+        $Tester = $U.AbsoluteUri.TrimEnd('/'); $Profile = ''
+    }
+    $Folder = Join-Path (Get-Location) ('remote-test-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $Folder -ErrorAction Stop | Out-Null
+    [Console]::Error.WriteLine("Saved data: $Folder")
+    function Save-Json($Name,$Value) {
+        [IO.File]::WriteAllText((Join-Path $Folder $Name), (ConvertTo-Json -InputObject $Value -Depth 64), [Text.UTF8Encoding]::new($false))
+    }
+    function Read-Object([string]$Text) {
+        if (-not $Text.Trim().StartsWith('{')) { throw 'Expected JSON, not HTML or an empty response.' }
+        $Object = ConvertFrom-Json -InputObject $Text -ErrorAction Stop
+        if ($Object -isnot [pscustomobject]) { throw 'Expected one JSON object.' }
+        return $Object
+    }
+    Add-Type -AssemblyName System.Net.Http
+    $Handler = [Net.Http.HttpClientHandler]::new(); $Handler.AllowAutoRedirect = $false
+    $Client = [Net.Http.HttpClient]::new($Handler); $Client.Timeout = [Threading.Timeout]::InfiniteTimeSpan
+    function Http($Method,$Url,$Seconds,$Body,$Evidence) {
+        $Request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method),$Url)
+        $Request.Headers.Accept.ParseAdd('application/json')
+        if ($null -ne $Body) { $Request.Content = [Net.Http.StringContent]::new((ConvertTo-Json -InputObject $Body -Compress),[Text.Encoding]::UTF8,'application/json') }
+        $Cancel = [Threading.CancellationTokenSource]::new(); $Cancel.CancelAfter([TimeSpan]::FromSeconds($Seconds))
+        $Response = $null; $Record = @{method=$Method;url=$Url;status=0;body='';error=$null}
+        try { $Response=$Client.SendAsync($Request,$Cancel.Token).GetAwaiter().GetResult(); $Record.status=[int]$Response.StatusCode; $Record.body=$Response.Content.ReadAsStringAsync().GetAwaiter().GetResult() }
+        catch { $Record.error=$_.Exception.GetBaseException().Message }
+        finally { if ($Response) {$Response.Dispose()}; $Request.Dispose(); $Cancel.Dispose() }
+        Save-Json $Evidence $Record
+        return [pscustomobject]$Record
+    }
+    try {
+        if ($Profile) {
+            $H = Http GET "$Tester/openapi.json" 30 $null 'schema-http.json'
+            if ($H.status -ne 200) { throw "Schema HTTP $($H.status); cannot confirm requested profile." }
+            $Schema = Read-Object $H.body
+            if (@($Schema.paths.'/test/setup'.post.requestBody.content.'application/json'.schema.properties.profile.enum) -cnotcontains $Profile) { throw 'Requested profile is not advertised; no setup sent.' }
+        }
+        $Body = @{target_url=$Target}; if ($Profile) {$Body.profile=$Profile}
+        $H = Http POST "$Tester/test/setup" 30 $Body 'setup-http.json'
+        if ($H.status -ne 201) { throw "Setup HTTP $($H.status): $($H.body) $($H.error). No run sent." }
+        $Id = (Read-Object $H.body).session_id
+        if ($Id -isnot [string] -or [string]::IsNullOrWhiteSpace($Id) -or $Id.Length -gt 200) { throw 'Setup returned no valid session_id.' }
+        Save-Json 'session.json' @{format='aimark-hosted-session-v1';mode=$Mode;tester_url=$Tester;target_url=$Target;profile=$Profile;session_id=$Id}
+        [IO.File]::WriteAllText((Join-Path $Folder 'run-post-attempted.txt'),'Run POST must not be repeated.')
+        $H = Http POST "$Tester/test/run" 240 @{session_id=$Id} 'run-http.json'
+        if ($H.status -ne 200) { [Console]::Error.WriteLine("Run HTTP $($H.status); retrieving the saved report using GET only.") }
+        $Deadline = [DateTime]::UtcNow.AddSeconds(240); $Attempt = 0
+        while ($true) {
+            $Left = [int][Math]::Ceiling(($Deadline-[DateTime]::UtcNow).TotalSeconds)
+            if ($Left -le 0) { throw "Report deadline exceeded. Keep $Folder/session.json for GET-only recovery." }
+            $Attempt++
+            $H = Http GET "$Tester/test/report?session_id=$([Uri]::EscapeDataString($Id))" ([Math]::Min(30,$Left)) $null "report-http-$Attempt.json"
+            if ($H.status -eq 200) { $Report = Read-Object $H.body; break }
+            if ($H.status -notin @(0,409) -and $H.status -lt 500) { throw "Report HTTP $($H.status): $($H.body)" }
+            Start-Sleep -Seconds 2
+        }
+        Save-Json 'report.json' $Report
+        if ($Report.session_id -cne $Id -or $Report.target_url -isnot [string] -or $Report.target_url.TrimEnd('/') -cne $Target -or ($Profile -and $Report.profile -cne $Profile)) { throw 'Wrong report session, target or profile.' }
+        if ($Report.results -isnot [array] -or $Report.results.Count -eq 0 -or $null -eq $Report.coverage) { throw 'Report has no results or coverage.' }
+        $Seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($Case in $Report.results) {
+            if ($Case.test_id -isnot [string] -or [string]::IsNullOrWhiteSpace($Case.test_id) -or -not $Seen.Add($Case.test_id) -or $Case.outcome -cnotin @('pass','fail','error','skip') -or $Case.message -isnot [string] -or [string]::IsNullOrWhiteSpace($Case.message)) { throw 'Invalid or duplicate test cases.' }
+        }
+        $Bad = @($Report.results | Where-Object {$_.outcome -cne 'pass'}).Count
+        $global:LASTEXITCODE = [int]($Bad -gt 0)
+        [Console]::Error.WriteLine("$($Report.results.Count) cases; $Bad non-passing. Report: $Folder/report.json")
+        ConvertTo-Json -InputObject $Report -Depth 64
+    } catch { $global:LASTEXITCODE=2; Write-Error -ErrorAction Continue $_ }
+    finally { $Client.Dispose() }
+} -Mode companion
+```
+
+For **AIMArk → AIMArk**, paste the same complete block with its last line changed to:
+
+```powershell
+} -Mode self
+```
+
+For **companion → AIMArk**, paste the same complete block with its last line changed to the following, replacing the placeholder with the confirmed companion tester base. The last line alone is not a complete command:
+
+```powershell
+} -Mode reverse -CompanionTester 'https://CONFIRMED-COMPANION-TESTER-BASE'
+```
+
+After the complete command, `$LASTEXITCODE` is 0 when every case passed, 1 when a case failed/errored/was skipped, or 2 for protocol/transport failures. Add `> .eport-copy.json` after the final invocation line to also redirect stdout; the automatically saved `report.json` is UTF-8 regardless of the shell's redirection encoding.
+
+### Unix Bash: paste this complete command
+
+This example runs **AIMArk → companion**. It prints JSON and saves `report.json` plus session and HTTP evidence in a new `hosted-test-...` directory. The subshell leaves the calling terminal open.
+
+```bash
+(
+  # Paste this entire compound command into Bash. Requires curl + jq 1.6+ only.
+  # f TESTER_BASE SYSTEM_BASE [PROFILE] [reverse]; edit ONE invocation below.
+  # Exit 0: all cases pass; 1: fail/error/skip; 2: protocol/connection error.
+  set -Eeuo pipefail
+  folder=''
+  trap 'printf "Command failed; retain saved data: %s\n" "${folder:-not-created}" >&2; exit 2' ERR
+  die() { printf '%s\n' "$*" >&2; exit 2; }
+  command -v curl >/dev/null || die 'curl is required.'
+  command -v jq >/dev/null || die 'jq 1.6+ is required; no Python is used.'
+  f() {
+    local tester=$1 target=$2 profile=${3:-} direction=${4:-} n=0 status rc body id file deadline left
+    while [[ $tester == */ ]]; do tester=${tester%/}; done
+    while [[ $target == */ ]]; do target=${target%/}; done
+    jq -ne --arg t "$tester" --arg u "$target" '
+      [$t,$u]|all(.[];test("^https?://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$") and
+      (contains("\\")|not) and (test("(?i)^https?://(localhost([:/]|$)|127\\.|0\\.0\\.0\\.0|\\[::(1)?\\])")|not))' >/dev/null || die 'Use public HTTP(S) base URLs, without credentials/query/fragment.'
+    [[ -z $direction || $direction == reverse ]] || die 'Optional direction must be reverse.'
+    if [[ $direction == reverse ]]; then
+      local authority=${tester#*://}; authority=${authority%%/*}
+      local host=${authority%%:*} path=${tester#*://}; path=${path#"$authority"}
+      host=$(printf '%s' "${host%.}" | tr '[:upper:]' '[:lower:]')
+      [[ $host != aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com && ! ( $host == watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com && $path == /system ) ]] || die 'Reverse needs the confirmed companion runner, not AIMArk or its known system base.'
+    fi
+    folder=$(mktemp -d "$PWD/hosted-test-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
+    printf 'Saved data: %s\n' "$folder" >&2
+    req() {
+      local method=$1 url=$2 seconds=$3 request=${4:-}
+      n=$((n+1)); body="$folder/http-$n.body"; rc=0
+      local args=(--disable --globoff --silent --show-error --proto '=http,https' --connect-timeout 10 --max-time "$seconds" --request "$method" --header 'Accept: application/json' --header 'Accept-Encoding: identity' --dump-header "$folder/http-$n.headers.txt" --output "$body" --stderr "$folder/http-$n.stderr.txt" --write-out '%{http_code}')
+      [[ -z $request ]] || args+=(--header 'Content-Type: application/json' --data-binary "@$request")
+      status=$(curl "${args[@]}" "$url") || rc=$?
+      [[ $status =~ ^[0-9]{3}$ ]] || status=000
+      jq -n --arg m "$method" --arg u "$url" --arg s "$status" --argjson c "$rc" '{method:$m,url:$u,status:($s|tonumber),curl_exit:$c}' > "$folder/http-$n.json"
+      printf '%s: HTTP %s; curl exit %s\n' "$method" "$status" "$rc" >&2
+    }
+    object() { jq -se 'length==1 and (.[0]|type=="object")' "$body" >/dev/null || die "Expected one JSON object; inspect $body."; }
+    if [[ -n $profile ]]; then
+      req GET "$tester/openapi.json" 30
+      [[ $rc -eq 0 && $status == 200 ]] || die 'Cannot confirm requested profile; no setup sent.'
+      object
+      jq -e --arg p "$profile" '.paths["/test/setup"].post.requestBody.content["application/json"].schema.properties.profile.enum as $e|($e|type=="array") and ($e|index($p)!=null)' "$body" >/dev/null || die 'Deployed tester does not advertise requested profile; no setup sent.'
+    fi
+    jq -n --arg t "$target" --arg p "$profile" '{target_url:$t}+(if $p=="" then {} else {profile:$p} end)' > "$folder/setup-request.json"
+    req POST "$tester/test/setup" 30 "$folder/setup-request.json"
+    [[ $rc -eq 0 && $status == 201 ]] || die "Setup must return HTTP 201; got $status. No run sent; inspect $body."
+    object
+    id=$(jq -er '.session_id|select(type=="string" and length>0 and length<=200 and test("\\S"))' "$body") || die 'Setup returned no valid session_id.'
+    jq -n --arg t "$tester" --arg u "$target" --arg p "$profile" --arg id "$id" --arg m "${direction:-custom}" '{format:"aimark-hosted-session-v1",mode:$m,tester_url:$t,target_url:$u,profile:$p,session_id:$id}' > "$folder/session.json"
+    jq -n --arg id "$id" '{session_id:$id}' > "$folder/run-request.json"
+    (set -o noclobber; : > "$folder/run-post-attempted.txt") || die 'Run already attempted.'
+    # Context and marker are durable BEFORE this single run POST. Never retry it.
+    req POST "$tester/test/run" 240 "$folder/run-request.json"
+    if [[ $rc -ne 0 || $status != 200 ]]; then printf 'Run response lost/failed; recovering the SAME ID with GET only.\n' >&2; fi
+    id_query=$(jq -rn --arg id "$id" '$id|@uri'); deadline=$((SECONDS+240))
+    while true; do
+      left=$((deadline-SECONDS)); (( left>0 )) || die "Report pending/unavailable. Keep $folder/session.json; retrieve with GET later, never repeat POST."
+      (( left<=30 )) || left=30
+      req GET "$tester/test/report?session_id=$id_query" "$left"
+      if [[ $rc -eq 0 && $status == 200 ]]; then object; cp "$body" "$folder/report.json"; break; fi
+      if [[ $rc -eq 0 && $status != 000 && $status != 409 && $status -lt 500 ]]; then die "Report HTTP $status; inspect $body. Keep the session; do not repeat POST."; fi
+      sleep 2
+    done
+    file="$folder/report.json"
+    jq -e --arg id "$id" --arg u "$target" --arg p "$profile" '
+      def text: type=="string" and test("\\S");
+      .session_id==$id and .target_url==$u and ($p=="" or .profile==$p) and
+      (.results|type=="array" and length>0) and
+      all(.results[];type=="object" and (.test_id|text) and (.message|text) and
+        (.outcome|IN("pass","fail","error","skip")) and
+        (if .outcome=="error" then (.source|IN("tester","system","communication","unknown")) else true end)) and
+      ((.results|map(.test_id)|length)==(.results|map(.test_id)|unique|length))' "$file" >/dev/null || die "Wrong session/target/profile or malformed report. Original saved: $file."
+    printf 'Final report: %s\n' "$file" >&2
+    jq . "$file"
+    if jq -e 'all(.results[];.outcome=="pass")' "$file" >/dev/null; then exit 0; else exit 1; fi
+  }
+  f 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester' 'https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system/' 'companion-survey-v1'
+)
+```
+
+For **AIMArk → AIMArk**, replace the `f ...` invocation near the end of the complete block with this line; retain the final `)`:
+
+```bash
+  f 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester' 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system' 'text-v1'
+```
+
+For **companion → AIMArk**, replace that invocation with this line, using the confirmed companion tester base; retain the final `)`. These replacement lines alone need the rest of the complete block:
+
+```bash
+  f 'https://CONFIRMED-COMPANION-TESTER-BASE' 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/system' '' reverse
+```
+
+Use `echo "$?"` immediately afterward to inspect status: 0 all-pass, 1 failed/errored/skipped cases, 2 usage/transport/protocol failure. Add `> ./report-copy.json` after the final `)` to also save stdout. There is no Python or executable helper file to install.
+
+### Recovery uses HTTP GET only
+
+After a timeout, proxy error or HTTP 500, the complete commands automatically poll the same stored report. A report GET returning 409 is still pending. They never repeat setup or run POSTs. Run and report-poll phases each have a 240-second bound; schema/setup calls have a 30-second bound. A fresh `session.json` is saved before the single run POST. If the caller stops or that window expires, use this saved data to retrieve the same report later:
+
+```powershell
+& {
+    $S = Get-Content -LiteralPath 'C:\REPLACE_WITH_SAVED_DIRECTORY\session.json' -Raw | ConvertFrom-Json
+    Invoke-RestMethod -TimeoutSec 30 -Uri ("$($S.tester_url)/test/report?session_id=$([Uri]::EscapeDataString($S.session_id))") | ConvertTo-Json -Depth 64
+}
+```
+
+```bash
+(
+  S='./REPLACE_WITH_SAVED_DIRECTORY/session.json'
+  T=$(jq -er '.tester_url' "$S") && I=$(jq -er '.session_id|@uri' "$S") &&
+  curl --disable --globoff --silent --show-error --fail --max-time 30 "$T/test/report?session_id=$I"
+)
+```
+
+The recovery commands only retrieve data; inspect the HTTP response and returned session, target, requested profile and individual outcomes. HTTP 200 alone does not mean all tests passed. If the saved session is unknown after a server restart, it cannot be recovered by repeating run.
+
+### All installed AIMArk server tests: deploy the route first
+
+**Deployment check on December 12, 2026:** both public `/system/health` endpoints returned HTTP 200 and AIMArk's tester schema advertised both profiles. The existing API setup route returned 405 to a read-only GET, confirming its POST-only interface. The public `/tester/run-all` route returned 404 to both GET and OPTIONS. The following all-installed-suite endpoint is implemented in the local Version_0.5 backend; deploy that version before using these commands. No AWS setting or public API YAML was changed by this documentation correction.
+
+After deployment, these are literal one-line commands usable from any directory without a launcher file:
+
+```powershell
+curl.exe --disable --globoff --silent --show-error --fail --connect-timeout 10 --max-time 660 --request POST --header 'Accept: application/json' --header 'Accept-Encoding: identity' 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester/run-all'
+```
+
+```bash
+curl --disable --globoff --silent --show-error --fail --connect-timeout 10 --max-time 660 --request POST --header 'Accept: application/json' --header 'Accept-Encoding: identity' 'http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester/run-all'
+```
+
+Add `--output aimark-all-tests.json` to the curl command to save its response instead of printing it. The server's combined suite uses temporary databases and in-process HTTP fixtures; this differs from testing the live public API. Its intentionally skipped long-audio stress case is preserved in the report. Check top-level `status` and `report.successful`; curl's HTTP success is not a test verdict. If this POST times out before a complete response, do not automatically retry it: this route exposes no early session ID for recovery.
+
+### Live remote API verification
+
+The direct PowerShell commands completed fresh public HTTP setup/run/report sessions on December 12, 2026. AIMArk self-testing returned **16 pass / 1 fail** across 17 cases. The failed `watermark-persistence` case reports diagnostic image-conversion losses. AIMArk testing the companion returned **13 pass / 2 fail** across 15 cases: `malformed-upload` and `multiple-files` received HTTP 202 where the tester expected 400 for duplicate status fields and two files. Both runs returned stored JSON reports; their exit status was 1 because the cases were not all passing. No reverse suite was run without a confirmed companion tester address.
+
+The companion's known `/system` URL and its attached YAML define the application being tested, including system setup/report. They do not identify a runner exposing tester setup/run/report. **A real companion tester base is still required for the reverse direction.** Do not send `target_url` to the companion's system setup endpoint or invent `/system/test/run`. AIMArk already accepts incoming system test sessions; the companion's runner owns its assertions and calls AIMArk's public `/system` target. An outbound setup 403 means the deployed target policy needs operator approval, not a different terminal command.
+
+Optional file-based launchers remain in `scripts/run-hosted-tests.ps1` and `scripts/run-hosted-tests.sh`; the direct commands above do not use them.
+
+## Optional file-based all-tests PowerShell launcher
+
+After deploying this version to AIMArk's Elastic Beanstalk environment, run
+the script from the Version 0.5 directory in Windows PowerShell 5.1 or PowerShell 7.
+
+```powershell
+.\scripts\run-all-tests.ps1
+```
+
+For a Windows PowerShell session that blocks scripts, launch this script with
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-all-tests.ps1`.
+
+The script sends one empty POST to
+`http://aimark-env.eba-vhpawqa3.us-east-2.elasticbeanstalk.com/tester/run-all`.
+It accepts the approved public hostname and rejects loopback URLs. The server
+runs the combined regression, unit, integration, and contract suite in a
+worker and returns one JSON report on the same connection. Tests use temporary
+databases and in-process HTTP fixtures. Use `> all-tests.json` to save the JSON.
+The script exits 0 for a passing suite, 1 for test failures, and 2 for request
+or runner errors. A different suite already running on the instance returns
+HTTP 409. The worker's limit is 600 seconds.
+
+Run the same suite directly with `python tester.py --all`. The existing
+full-length audio stress case is reported as skipped unless the runner's
+environment enables `ECE30861_LONG_AUDIO_TESTS=1`.
+
 ## Test AIMArk and the companion service
 
 The tester now accepts both the Elastic Beanstalk and Lightsail system bases.
@@ -613,6 +902,7 @@ Upload forms use `multipart/form-data` with the file field named `user-file`.
 | GET | `/detection/not-found` | Displays `watermarkNotFound.html`. |
 | GET | `/tester` | Displays automatic tester controls or the run selected by `?run=ID`. |
 | POST | `/tester/run` | Starts full or quick checks and redirects to the run's status page. |
+| POST | `/tester/run-all` | Runs the combined suite and returns its terminal JSON in the same response. |
 | GET | `/tester/report/<run_id>` | Downloads the run's current JSON summary. |
 
 Invalid uploads return HTTP 400. Requesting `/download` before a successful

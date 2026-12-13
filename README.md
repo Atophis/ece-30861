@@ -1,6 +1,25 @@
 # ece-30861
 ECE 30861 class project
 
+## Direct HTTP commands from remote computers
+
+No repository, Git, downloaded launcher, Python client, or local server is needed.
+Paste a complete [PowerShell or Bash command](Version_0.5/README.md#send-tests-directly-from-a-remote-computer)
+from any network-connected computer. Those commands send requests to the public
+AIMArk and companion URLs and run the tests on the selected hosted backend.
+Only JSON result/session data is written on the caller's device.
+
+The guide includes AIMArk self-tests, AIMArk testing the companion, and the
+reverse command with a required confirmed companion tester URL. The supplied
+companion `/system` URL identifies the target application, not its tester.
+
+**Current deployment check:** both system health endpoints returned HTTP 200;
+AIMArk's deployed setup/run/report API is present. `/tester/run-all` currently
+returns 404 on read-only checks, so deploy the local Version_0.5 backend before
+using the guide's all-installed-suite curl command. The live API commands use
+the existing deployed interface. Optional file-based launchers remain available,
+but are not required by the direct commands.
+
 ## TODO
 Fix the audio watermark
 Implement new imaging watermark
