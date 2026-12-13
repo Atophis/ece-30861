@@ -1,0 +1,20 @@
+test_generation_errors_remain_in_denominator (testing.test_marking_benchmark.MarkingBenchmarkTests.test_generation_errors_remain_in_denominator) ... ok
+test_implementation_label_uses_imported_module_and_preserves_remote_url (testing.test_marking_benchmark.MarkingBenchmarkTests.test_implementation_label_uses_imported_module_and_preserves_remote_url) ... ok
+test_independent_image_oracle (testing.test_marking_benchmark.MarkingBenchmarkTests.test_independent_image_oracle) ... ok
+test_manifest_includes_all_formats_and_boundaries (testing.test_marking_benchmark.MarkingBenchmarkTests.test_manifest_includes_all_formats_and_boundaries) ... ok
+test_manual_review_is_not_claimed_by_automatic_pass (testing.test_marking_benchmark.MarkingBenchmarkTests.test_manual_review_is_not_claimed_by_automatic_pass) ... ok
+test_remote_rejection_does_not_count_server_failure (testing.test_marking_benchmark.MarkingBenchmarkTests.test_remote_rejection_does_not_count_server_failure) ... ok
+test_wrong_payload_and_changed_pixels_fail (testing.test_marking_benchmark.MarkingBenchmarkTests.test_wrong_payload_and_changed_pixels_fail) ... ok
+test_confusion_matrix_and_rates (testing.test_detection_benchmark.BenchmarkTests.test_confusion_matrix_and_rates) ... ok
+test_detector_error_or_non_boolean_is_not_a_negative (testing.test_detection_benchmark.BenchmarkTests.test_detector_error_or_non_boolean_is_not_a_negative) ... ok
+test_failed_embed_and_false_positive_preserve_labels (testing.test_detection_benchmark.BenchmarkTests.test_failed_embed_and_false_positive_preserve_labels) ... ok
+test_http_round_trip_under_prefix (testing.test_detection_benchmark.BenchmarkTests.test_http_round_trip_under_prefix) ... ok
+test_implementation_label_uses_imported_module_and_preserves_remote_url (testing.test_detection_benchmark.BenchmarkTests.test_implementation_label_uses_imported_module_and_preserves_remote_url) ... ok
+test_manifest (testing.test_detection_benchmark.BenchmarkTests.test_manifest) ... ok
+test_missing_source_counts_both_cases (testing.test_detection_benchmark.BenchmarkTests.test_missing_source_counts_both_cases) ... ok
+test_threshold_inclusive_without_rounding (testing.test_detection_benchmark.BenchmarkTests.test_threshold_inclusive_without_rounding) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.456s
+
+OK

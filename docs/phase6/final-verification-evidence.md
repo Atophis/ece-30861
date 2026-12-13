@@ -9,7 +9,7 @@
 **Release identity:** Version 0.5 is the newer repository-evidenced candidate, not a formally confirmed final release. Deployment identity remains unverified.
 
 This register is authoritative for the evidence available in this checkout. It
-keeps Version 0.4 CI evidence separate from Version 0.5 local evidence,
+keeps Version 0.4 and Version 0.5 CI evidence separate from Version 0.5 local evidence,
 distinguishes automated checks from qualitative/manual acceptance, and does
 not infer deployment identity from source tests.
 
@@ -27,15 +27,56 @@ not infer deployment identity from source tests.
 | Coverage | **84.68% combined**, **87.01% statement**, **76.02% branch**, with configured exclusions. |
 | Static checks | `ruff check . --select E4,E7,E9,F`: passed. `pip-audit -f json`: no known vulnerabilities in the scanned environment/dependencies. |
 | Evidence snapshot | [Version 0.5 local artifacts and provenance](evidence/2026-12-13-c1f7edb-v0.5-local/README.md). |
-| CI state | New Version 0.5 jobs have not yet produced branch/PR Actions artifacts. Their results are pending; this local snapshot is not a substitute. |
+| CI state | Subsequent PR Actions runs passed on PR head `46a8ccb` (synthetic merge checkout `9ef43c19ad2fa54dc0c966fa26c94b8b646b83f0`); see the separate CI section below. The benchmark-path correction is commit `423901d`; its new Actions runs currently show `action_required` with zero jobs, so no CI result is claimed for that correction. |
 
 These AC benchmarks exercise the metadata-based `system_service/media.py`
 implementation. They do not measure equivalent performance of the browser,
 CLI, wavelet/Fibonacci, ultrasonic audio, video, or standalone FH-v1 paths.
 
-## Latest verified Version 0.4 CI — December 13, 2026
+### Version 0.5 PR Actions results — December 13, 2026
 
-The latest successful preserved workflow artifacts are for `Version_0.4`,
+The latest completed successful PR workflows before the attribution fix ran
+with PR head `46a8ccba59162b3447b7fb0210ba7040b7478146`. GitHub checked out
+synthetic merge commit `9ef43c19ad2fa54dc0c966fa26c94b8b646b83f0`, whose parents
+are base `c1f7edb410ab49a7c1d045111e36351e78197a45` and that PR head. All eight
+jobs in the Python and marking workflows succeeded:
+
+- [Python Automated Tests run 49131872235](https://github.com/LVilleg/ece-30861/actions/runs/49131872235): V0.5 `--all` **152 run, 151 passed, 1 skipped, 0 failures/errors**. The skip is `test_audio_fh.AudioFileTests.test_long_encodes_and_post_cap_signal`, enabled with `ECE30861_LONG_AUDIO_TESTS=1`. V0.4 regression, AC-04, and static-analysis jobs also succeeded.
+- The V0.5 local HTTP checks reported **16/16 required cases passed**; the visible `watermark-persistence` diagnostic failed **15/27 subchecks**. Default mode exited 0; strict mode exited 1, as designed.
+- V0.5 coverage: **87.01% statement**, **76.02% branch**, **84.68% combined**. V0.5 Ruff passed; pip-audit reported no known vulnerabilities among 61 scanned dependencies.
+- [AC-01–03 Marking Benchmark run 49131872236](https://github.com/LVilleg/ece-30861/actions/runs/49131872236): AC-01 **20/20 positives + 4/4 rejections**, AC-02 **21/21 + 4/4**, and AC-03 **17/17 + 2/2**. Automated checks passed; human-facing acceptance remains unverified.
+- The same Python workflow's V0.5 AC-04 job reported **100/100** classifications; the separate robustness experiment reported **10/50 (20%)**. It is not included in AC-04.
+- Downloadable evidence: [V0.5 regression and coverage](https://github.com/LVilleg/ece-30861/actions/runs/49131872235/artifacts/16683119354), [AC-04 and robustness](https://github.com/LVilleg/ece-30861/actions/runs/49131872235/artifacts/16684070743), [Ruff and pip-audit](https://github.com/LVilleg/ece-30861/actions/runs/49131872235/artifacts/16683403967), and [AC-01–03 marking](https://github.com/LVilleg/ece-30861/actions/runs/49131872236/artifacts/16684130149).
+
+The V0.5 benchmark JSON artifacts from these successful Actions runs still
+contain the historical hardcoded `Version_0.4/system_service/media.py`
+implementation label. Their commands executed from Version 0.5 and imported
+Version 0.5's media module; the defect was attribution-only. The reports are
+not silently rewritten. The corrected local rerun, with accurate JSON labels
+and 15 focused tests, is documented in the
+[attribution-fix evidence snapshot](evidence/2026-12-13-423901d-v0.5-attribution/README.md).
+
+After commit `423901d6a0527fdf51fbc0e153084ed01fcba427`, new push and PR
+workflow runs [49132720553](https://github.com/LVilleg/ece-30861/actions/runs/49132720553),
+[49132720584](https://github.com/LVilleg/ece-30861/actions/runs/49132720584),
+[49132724273](https://github.com/LVilleg/ece-30861/actions/runs/49132724273), and
+[49132724416](https://github.com/LVilleg/ece-30861/actions/runs/49132724416)
+reported `action_required` with zero jobs. No CI result is claimed for the
+attribution fix; its focused unit tests and benchmark reruns were performed
+locally at the recorded commit.
+
+### Historical Version 0.5 report-label correction
+
+The original local evidence snapshot for commit `c1f7edb410ab49a7c1d045111e36351e78197a45`
+and the pre-fix Actions artifacts above retain their generated JSON unchanged.
+Their `implementation` field incorrectly names the Version 0.4 media module;
+the benchmark code imported Version 0.5's module. See the historical
+[V0.5 local evidence note](evidence/2026-12-13-c1f7edb-v0.5-local/README.md)
+and the corrected [rerun evidence](evidence/2026-12-13-423901d-v0.5-attribution/README.md).
+
+## Version 0.4 main-commit CI snapshot — December 13, 2026
+
+The preserved main-commit workflow artifacts are for `Version_0.4`,
 `main`, commit `c1f7edb410ab49a7c1d045111e36351e78197a45`, on GitHub Actions
 Ubuntu/Python 3.12:
 
@@ -45,6 +86,11 @@ Ubuntu/Python 3.12:
 - Coverage: **82.00% combined**, **84.31% statement**, **73.72% branch**.
 - Configured Ruff checks passed; pip-audit reported no known vulnerabilities in the scanned Python dependencies.
 - Archived logs and JSON: [Version 0.4 Actions snapshot](evidence/2026-12-13-c1f7edb-v0.4-actions/README.md).
+
+The later PR workflows in the preceding section also reran the Version 0.4
+regression, AC-01–04, and static-analysis jobs; all succeeded on the PR merge
+checkout. Their V0.5 artifacts are linked there. The V0.4 main-commit snapshot
+above remains separately preserved.
 
 The existing Version 0.4-specific sections below retain and detail earlier
 evidence for commit `ec0ea04b59b5cf1a0b39fbf0973b73155c533768`. Do not replace

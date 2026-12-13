@@ -12,6 +12,16 @@ in-process HTTP services and fixtures. It is not a GitHub Actions run or a
 test of a deployed service. JSON snapshots are compact valid JSON. No generated
 coverage HTML or coverage database is retained.
 
+## Historical benchmark attribution
+
+The retained `marking-results.json` and `detection-results.json` are unchanged,
+but their `implementation` fields incorrectly say
+`Version_0.4/system_service/media.py`. The benchmark modules actually imported
+the Version 0.5 `system_service.media`; the incorrect string was a hardcoded
+report label, not a change to the benchmark evaluation. Corrected reports and
+focused attribution tests are preserved in the
+[follow-up snapshot](../2026-12-13-423901d-v0.5-attribution/README.md).
+
 ## Commands and observed results
 
 Run from `Version_0.5` with the environment above. Report paths below point to
@@ -48,5 +58,7 @@ production target.
 The live/deployed self-test claims in the Version 0.5 README are not evidenced
 by these local runs. The committed November 21 reports are separately dated
 and summarized in the [verification register](../../final-verification-evidence.md).
-Version 0.5 CI results for this branch remain pending until GitHub Actions runs
-the newly added Version 0.5 jobs.
+At the time this snapshot was recorded, Version 0.5 CI was pending. Later PR
+Actions results and their tested revision are recorded in the
+[verification register](../../final-verification-evidence.md); they predate
+the attribution fix documented in the follow-up snapshot.
