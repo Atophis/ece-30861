@@ -1,0 +1,228 @@
+{
+  "session_id": "bb5ce4e4-46e2-4bc8-bb52-99706a7008b4",
+  "target_url": "https://watermarking-photos.yawvjzrj1m7q6.us-east-2.cs.amazonlightsail.com/system",
+  "results": [
+    {
+      "test_id": "T-01",
+      "outcome": "pass",
+      "message": "GET /health: expected 200 {\"status\": \"ok\"}; received it."
+    },
+    {
+      "test_id": "T-02",
+      "outcome": "pass",
+      "message": "Expected a completed job and a modified PNG download; received a 848,860-byte PNG file that differs from the input."
+    },
+    {
+      "test_id": "T-03",
+      "outcome": "pass",
+      "message": "Expected a completed job and a modified JPEG download; received a 129,769-byte JPEG file that differs from the input."
+    },
+    {
+      "test_id": "T-04",
+      "outcome": "pass",
+      "message": "Expected a completed job and a modified WAV download; received a 176,444-byte WAV file that differs from the input."
+    },
+    {
+      "test_id": "T-05",
+      "outcome": "pass",
+      "message": "Expected a completed job and a modified MP3 download; received a 49,572-byte MP3 file that differs from the input."
+    },
+    {
+      "test_id": "T-06",
+      "outcome": "pass",
+      "message": "Expected a completed job and a modified MP4 download; received a 701,665-byte MP4 file that differs from the input."
+    },
+    {
+      "test_id": "T-07",
+      "outcome": "pass",
+      "message": "Expected detected=true; received detected=true (confidence 0.993775543485496)."
+    },
+    {
+      "test_id": "T-08",
+      "outcome": "pass",
+      "message": "Expected detected=true; received detected=true (confidence 0.8235211403543806)."
+    },
+    {
+      "test_id": "T-09",
+      "outcome": "pass",
+      "message": "Expected detected=true; received detected=true (confidence 1.0)."
+    },
+    {
+      "test_id": "T-10",
+      "outcome": "pass",
+      "message": "Expected detected=true; received detected=true (confidence 1.0)."
+    },
+    {
+      "test_id": "T-11",
+      "outcome": "pass",
+      "message": "Expected detected=true; received detected=true (confidence 1.0)."
+    },
+    {
+      "test_id": "T-12",
+      "outcome": "pass",
+      "message": "Expected detected=false; received detected=false (confidence 0.05409644288243677)."
+    },
+    {
+      "test_id": "T-13",
+      "outcome": "pass",
+      "message": "Expected detected=false; received detected=false (confidence 0.04836122315853938)."
+    },
+    {
+      "test_id": "T-14",
+      "outcome": "pass",
+      "message": "Expected detected=false; received detected=false (confidence 0.0)."
+    },
+    {
+      "test_id": "T-15",
+      "outcome": "pass",
+      "message": "Expected detected=false; received detected=false (confidence 0.0)."
+    },
+    {
+      "test_id": "T-16",
+      "outcome": "pass",
+      "message": "Expected detected=false; received detected=false (confidence 0.0)."
+    },
+    {
+      "test_id": "T-17",
+      "outcome": "pass",
+      "message": "Expected payload '03020305000059e8ed687f6d5776'; received '03020305000059e8ed687f6d5776'."
+    },
+    {
+      "test_id": "T-18",
+      "outcome": "pass",
+      "message": "Detection was correct for 10 of 10 labeled files (100%); AC-04 requires at least 90%."
+    },
+    {
+      "test_id": "T-19",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with a GIF: expected HTTP 415; received 415 with code 'unsupported_media_type'."
+    },
+    {
+      "test_id": "T-20",
+      "outcome": "pass",
+      "message": "POST /detect with a GIF: expected HTTP 415; received 415 with code 'unsupported_media_type'."
+    },
+    {
+      "test_id": "T-21",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs without a 'file' field: expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-22",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with more than four AI tools: expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-23",
+      "outcome": "pass",
+      "message": "GET /watermark-jobs/{unknown id}: expected HTTP 404; received 404 with code 'not_found'."
+    },
+    {
+      "test_id": "T-24",
+      "outcome": "pass",
+      "message": "GET /watermark-jobs/{unknown id}/result: expected HTTP 404; received 404 with code 'not_found'."
+    },
+    {
+      "test_id": "T-25",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with a 104,857,601-byte file: expected HTTP 413; received 413 with code 'payload_too_large'."
+    },
+    {
+      "test_id": "T-26",
+      "outcome": "pass",
+      "message": "GET /watermark-jobs/{id}/result before the job finished: expected HTTP 409; received 409 with code 'result_not_ready'."
+    },
+    {
+      "test_id": "T-27",
+      "outcome": "pass",
+      "message": "POST /detect without a 'file' field: expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-28",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with ai_status 'invented' (not generated, edited or both): expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-29",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with no ai_status field: expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-30",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with no ai_tools field: expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-31",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with the same AI tool twice: expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-32",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with AI tool 'chatgpt' (not in the contract's list): expected HTTP 400; received 400 with code 'bad_request'."
+    },
+    {
+      "test_id": "T-33",
+      "outcome": "pass",
+      "message": "Expected the T-06 MP4 to decode fully and match the upload; it does (640x360, 30 fps, 2.02 s, 60 frames, with audio)."
+    },
+    {
+      "test_id": "T-34",
+      "outcome": "pass",
+      "message": "Expected the boundary MP4 (exactly 30 s, with audio) to be watermarked, stay playable and be detected; it was (320x180, 10 fps, 30.00 s, 300 frames, with audio; original detected=false, watermarked detected=true)."
+    },
+    {
+      "test_id": "T-35",
+      "outcome": "pass",
+      "message": "Expected the boundary MP4 (0.4 s (under 0.5 s)) to be watermarked, stay playable and be detected; it was (320x180, 30 fps, 0.40 s, 12 frames, no audio; original detected=false, watermarked detected=true)."
+    },
+    {
+      "test_id": "T-36",
+      "outcome": "pass",
+      "message": "Expected the boundary MP4 (144p (256x144)) to be watermarked, stay playable and be detected; it was (256x144, 10 fps, 2.00 s, 20 frames, no audio; original detected=false, watermarked detected=true)."
+    },
+    {
+      "test_id": "T-37",
+      "outcome": "pass",
+      "message": "Expected the boundary MP4 (4K (3840x2160)) to be watermarked, stay playable and be detected; it was (3840x2160, 10 fps, 1.00 s, 10 frames, no audio; original detected=false, watermarked detected=true)."
+    },
+    {
+      "test_id": "T-38",
+      "outcome": "pass",
+      "message": "Expected the boundary MP4 (60 fps) to be watermarked, stay playable and be detected; it was (320x180, 60 fps, 1.00 s, 60 frames, no audio; original detected=false, watermarked detected=true)."
+    },
+    {
+      "test_id": "T-39",
+      "outcome": "pass",
+      "message": "Detection was correct for 10 of 10 labeled boundary videos (marked and original) (100%); AC-04 requires at least 90%."
+    },
+    {
+      "test_id": "T-40",
+      "outcome": "pass",
+      "message": "POST /watermark-jobs with a corrupt MP4: expected HTTP 400; received 400 with code 'bad_request'."
+    }
+  ],
+  "coverage": {
+    "code": {
+      "covered": 818,
+      "total": 1090,
+      "basis": "Reported by the target system: Executable source lines (statements, counted by coverage.py) in the watermark_service Python files; covered = lines executed while the system loaded plus lines executed since this session's /test/setup"
+    },
+    "component": {
+      "covered": 7,
+      "total": 7,
+      "basis": "Components the target ran for at least one test (a 4xx rejection, skip, timeout or tester error does not count), out of the 7 parts named in the pod's Phase 2 architecture and behavioral models: C-01 Health endpoint (/health); C-02 Image watermarking (PNG, JPEG); C-03 Audio watermarking (WAV, MP3); C-04 Video watermarking (MP4); C-05 Job tracking and result download (/watermark-jobs/{id}, /result); C-06 Watermark detection (/detect); C-07 Input validation (file type, size, required fields). Not exercised: none."
+    },
+    "system": {
+      "covered": 4,
+      "total": 4,
+      "basis": "Acceptance criteria evaluated by at least one test that reached a pass or fail verdict (errors prevent evaluation), out of the pod's Phase 2 criteria: AC-01 Audio watermarking (REQ-01); AC-02 Image watermarking (REQ-02); AC-03 Video watermarking (REQ-03); AC-04 Detection of marked and unmarked files, >= 90% correct (REQ-04). Not evaluated: none."
+    },
+    "model": {
+      "covered": 6,
+      "total": 6,
+      "basis": "Design requirements of Graded Phase 2 design document, Phase 5 milestone (Q6.3), evaluated when every mapped test reached a pass or fail verdict. Requirement-to-test mapping: https://github.com/lil-leoV40/ECE-30861-Project/blob/tester/pod_system_tester/MODEL_COVERAGE.md . Not evaluated: none."
+    }
+  }
+}
