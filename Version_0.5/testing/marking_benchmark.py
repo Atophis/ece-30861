@@ -1,4 +1,4 @@
-"""AC-01–03 API marking benchmark; run from Version_0.4.
+"""AC-01–03 API marking benchmark; run from Version_0.5.
 
 Automated checks do not replace the original manual human-mark inspection.
 """
@@ -26,6 +26,14 @@ from system_service import media
 CRITERION = {"wav": "AC-01", "mp3": "AC-01", "png": "AC-02",
              "jpeg": "AC-02", "mp4": "AC-03"}
 PAYLOAD = "Phase 6 marking verification"
+
+
+def implementation_label(base_url=None):
+    if base_url is not None:
+        return base_url
+    module_path = Path(media.__file__).resolve()
+    repository_root = Path(__file__).resolve().parents[2]
+    return module_path.relative_to(repository_root).as_posix()
 
 
 def recipes():
@@ -230,7 +238,7 @@ def main():
         report = run(base.HttpSystem(connection) if connection is not None else media,
                      Path(directory), bool(args.base_url), args.review_dir)
     report.update(started_utc=started, elapsed_seconds=perf_counter() - start,
-                  benchmark_git_sha=base.git_sha(), implementation=args.base_url or "Version_0.4/system_service/media.py",
+                  benchmark_git_sha=base.git_sha(), implementation=implementation_label(args.base_url),
                   implementation_git_sha=None if args.base_url else base.git_sha(), python=platform.python_version(),
                   packages={name: version(name) for name in ("numpy", "Pillow", "mutagen", "imageio-ffmpeg", "httpx")},
                   ffmpeg=imageio_ffmpeg.get_ffmpeg_version())

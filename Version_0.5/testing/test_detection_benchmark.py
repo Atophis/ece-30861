@@ -14,6 +14,16 @@ def case(expected, detected):
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_implementation_label_uses_imported_module_and_preserves_remote_url(self):
+        repository_root = Path(__file__).resolve().parents[2]
+        expected = Path(bench.media.__file__).resolve().relative_to(repository_root).as_posix()
+        self.assertEqual(bench.implementation_label(), expected)
+        self.assertEqual(expected, "Version_0.5/system_service/media.py")
+        self.assertEqual(
+            bench.implementation_label("https://team.example/system"),
+            "https://team.example/system",
+        )
+
     def test_confusion_matrix_and_rates(self):
         rows = ([case(True, True)] * 3 + [case(False, False)] * 4
                 + [case(False, True)] * 2 + [case(True, False), case(False, None)])
