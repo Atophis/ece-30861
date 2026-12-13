@@ -1,0 +1,43 @@
+Running quick tests against /workspaces/ece-30861/LVilleg/ece-30861/Version_0.5
+Tests use temporary state and bundled or generated fixtures.
+test_below_wavelet_capacity (testing.legacy_cases.ImageTests.test_below_wavelet_capacity) ... ok
+test_file_api_preserves_original_and_refuses_overwrite (testing.legacy_cases.ImageTests.test_file_api_preserves_original_and_refuses_overwrite) ... ok
+test_invalid_inputs_raise_instead_of_returning_false (testing.legacy_cases.ImageTests.test_invalid_inputs_raise_instead_of_returning_false) ... ok
+test_jpeg_encoding_rejects_lost_watermark (testing.legacy_cases.ImageTests.test_jpeg_encoding_rejects_lost_watermark) ... ok
+test_small_images_and_transparency (testing.legacy_cases.ImageTests.test_small_images_and_transparency) ... ok
+test_stock_image_roundtrips (testing.legacy_cases.ImageTests.test_stock_image_roundtrips) ... ok
+test_supported_image_formats (testing.legacy_cases.ImageTests.test_supported_image_formats) ... ok
+test_flat_images (testing.test_wavelet_watermark.WaveletTests.test_flat_images) ... ok
+test_media_entry_points (testing.test_wavelet_watermark.WaveletTests.test_media_entry_points) ... ok
+test_minimum_capacity_and_transparency (testing.test_wavelet_watermark.WaveletTests.test_minimum_capacity_and_transparency) ... ok
+test_reconstructed_coefficient_margins (testing.test_wavelet_watermark.WaveletTests.test_reconstructed_coefficient_margins) ... ok
+test_round_trip_and_distortion (testing.test_wavelet_watermark.WaveletTests.test_round_trip_and_distortion) ... ok
+test_validation (testing.test_wavelet_watermark.WaveletTests.test_validation) ... ok
+test_detector_still_accepts_the_previous_narrow_spiral (testing.test_fibpixels_watermark.FibPixelsTests.test_detector_still_accepts_the_previous_narrow_spiral) ... ok
+test_dotted_spiral_spans_the_frame_at_different_aspect_ratios (testing.test_fibpixels_watermark.FibPixelsTests.test_dotted_spiral_spans_the_frame_at_different_aspect_ratios) ... ok
+test_minimum_frame_can_hold_both_visual_layers (testing.test_fibpixels_watermark.FibPixelsTests.test_minimum_frame_can_hold_both_visual_layers) ... ok
+test_failed_progress_upload_has_no_download (testing.legacy_cases.WebTests.test_failed_progress_upload_has_no_download) ... ok
+test_file_size_boundary_with_scaled_limits (testing.legacy_cases.WebTests.test_file_size_boundary_with_scaled_limits) ... ok
+test_invalid_uploads_and_download_state (testing.legacy_cases.WebTests.test_invalid_uploads_and_download_state) ... ok
+test_navigation_and_result_links (testing.legacy_cases.WebTests.test_navigation_and_result_links) ... ok
+test_oversized_request_headers_return_413 (testing.legacy_cases.WebTests.test_oversized_request_headers_return_413) ... ok
+test_progress_and_download_are_scoped_to_each_upload (testing.legacy_cases.WebTests.test_progress_and_download_are_scoped_to_each_upload) ... ok
+test_tester_navigation_and_start (testing.legacy_cases.WebTests.test_tester_navigation_and_start) ... ok
+test_tester_results_and_report (testing.legacy_cases.WebTests.test_tester_results_and_report) ... ok
+test_watermark_download_and_detection_results (testing.legacy_cases.WebTests.test_watermark_download_and_detection_results) ... ok
+test_expired_progress_is_unavailable_and_pruned_on_new_upload (testing.test_watermark_progress.WatermarkProgressTests.test_expired_progress_is_unavailable_and_pruned_on_new_upload) ... ok
+test_overlapping_uploads_and_duplicate_job_id (testing.test_watermark_progress.WatermarkProgressTests.test_overlapping_uploads_and_duplicate_job_id) ... ok
+test_oversized_upload_returns_json_and_discards_job (testing.test_watermark_progress.WatermarkProgressTests.test_oversized_upload_returns_json_and_discards_job) ... ok
+test_upload_page_loads_progress_enhancement (testing.test_watermark_progress.WatermarkProgressTests.test_upload_page_loads_progress_enhancement) ... ok
+test_replacement_failure_keeps_prior_status_and_removes_temporary_file (testing.test_tester_runner.TesterRunnerTests.test_replacement_failure_keeps_prior_status_and_removes_temporary_file) ... ok
+test_runner_publishes_pass_fail_and_missing_report_results (testing.test_tester_runner.TesterRunnerTests.test_runner_publishes_pass_fail_and_missing_report_results) ... ok
+test_terminal_status_waits_for_open_status_read (testing.test_tester_runner.TesterRunnerTests.test_terminal_status_waits_for_open_status_read) ... ok
+test_flask_and_nginx_size_settings_agree (testing.legacy_cases.ConfigurationTests.test_flask_and_nginx_size_settings_agree) ... ok
+test_wsgi_entry_point (testing.legacy_cases.ConfigurationTests.test_wsgi_entry_point) ... ok
+test_watermark_and_detection_commands (testing.legacy_cases.CommandLineTests.test_watermark_and_detection_commands) ... ok
+
+----------------------------------------------------------------------
+Ran 35 tests in 2.189s
+
+OK
+JSON report: /workspaces/ece-30861/LVilleg/ece-30861/docs/phase6/evidence/2026-12-13-c1f7edb-v0.5-local/regression-quick.json

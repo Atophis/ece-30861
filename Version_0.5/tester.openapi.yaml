@@ -2,6 +2,11 @@ openapi: 3.1.1
 info:
   title: AI Media Watermarking Cross-Team Tester
   version: 0.4.2
+  description: >-
+    Cross-team tester API. The registered deployed tester base URL was not
+    available for verification when this document was reconciled. The server
+    below is the standalone local development endpoint; append these paths
+    relative to the selected tester base.
 servers:
   - url: http://127.0.0.1:8001
     description: Standalone local FastAPI tester
@@ -36,7 +41,10 @@ paths:
         default: {$ref: '#/components/responses/Error'}
   /test/run:
     post:
-      summary: Run the fifteen-case suite once and store its final report
+      summary: Run the selected suite once and store its final report
+      description: >-
+        Runs the session's selected profile exactly once. The default text-v1
+        profile currently has 17 planned cases; companion-survey-v1 has 15.
       requestBody:
         required: true
         content:
@@ -44,6 +52,8 @@ paths:
             schema: {$ref: '#/components/schemas/Session'}
       responses:
         '200': {$ref: '#/components/responses/Report'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
         '500':
           description: Tester aborted. Retrieve available results using GET /test/report.
@@ -61,6 +71,8 @@ paths:
           schema: {type: string, minLength: 1, maxLength: 200}
       responses:
         '200': {$ref: '#/components/responses/Report'}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
         '409':
           description: The suite has not ended
           content:

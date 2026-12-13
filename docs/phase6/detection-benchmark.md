@@ -1,6 +1,33 @@
 # Phase 6 · AIMark detection accuracy
 
-**Integrated-source AC-04 result (December 12, 2026):** 100/100 classifications correct on AIMark Version 0.4 `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768). The supplementary transformation robustness result was 10/50 (20%). Historical December 5 local and local-HTTP results are retained below and are not the integrated CI run.
+**Reconciled AC-04 result:** Version 0.5 local execution on `main`,
+[`c1f7edb410ab49a7c1d045111e36351e78197a45`](https://github.com/LVilleg/ece-30861/commit/c1f7edb410ab49a7c1d045111e36351e78197a45),
+classified **100/100** intact cases correctly. Its separate transformation
+robustness experiment detected **10/50 (20%)**. These measurements exercise
+only the metadata-based `system_service/media.py` implementation. They do not
+validate browser/CLI wavelet, Fibonacci, ultrasonic-audio, video, or standalone
+FH-v1 marking/detection. Version 0.4 CI and older local/HTTP results remain
+separately attributed below.
+
+## Version 0.5 local execution — December 13, 2026
+
+Executed on Linux x86_64/Python 3.12.3 with dependencies from
+`Version_0.5/requirements.txt`:
+
+```bash
+python -m unittest testing.test_detection_benchmark -v
+python -m testing.detection_benchmark --robustness --output detection-results.json
+```
+
+The unit tests passed. AC-04 returned 50 TP, 50 TN, 0 FP, 0 FN, and 0
+processing errors across 100 attempted classifications (20/20 per format).
+The supplementary robustness run detected 10/50 transformed marked files
+(20%): MP3 10/10; WAV, PNG, JPEG, and MP4 0/10 each. This robustness result
+is separate from and excluded from the AC-04 calculation. Raw JSON and
+environment provenance are preserved at
+[`detection-results.json`](evidence/2026-12-13-c1f7edb-v0.5-local/detection-results.json)
+and [the evidence README](evidence/2026-12-13-c1f7edb-v0.5-local/README.md).
+This was a local source run, not CI or deployed HTTP verification.
 
 ## Requirement and scope
 

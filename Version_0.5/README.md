@@ -596,7 +596,7 @@ Recovery retrieves data. Check the HTTP response, returned session, target, requ
 
 Test reports use two-space JSON indentation with each test entry on separate lines and a final newline. The direct commands also format JSON on the calling computer, including responses from a companion that sends compact JSON. Saved `report.json` files are expanded; raw HTTP evidence retains the original response bytes.
 
-The edited AIMArk backend applies the same formatting to run/report responses, all-tests streaming responses, browser report downloads and system test reports after redeployment. Fields, statuses, report values and the protected API specification are unchanged. Log/message strings still contain valid JSON escapes such as `\n`; the terminal views below display those embedded line breaks normally without changing the JSON schema:
+The edited AIMArk backend applies the same formatting to run/report responses, all-tests streaming responses, browser report downloads and system test reports after redeployment. API fields, statuses and report values are unchanged. The local tester OpenAPI description was corrected to describe the selected profile's 17 or 15 planned cases; the shared project/system specification was not changed. Log/message strings still contain valid JSON escapes such as `\n`; the terminal views below display those embedded line breaks normally without changing the JSON schema:
 
 ```powershell
 $R = Get-Content -LiteralPath './report.json' -Raw | ConvertFrom-Json
@@ -611,7 +611,12 @@ jq -r 'if has("results") then .results[] | "\(.outcome) \(.test_id)\n\(.message)
 
 ### All installed AIMArk server tests: a single console command
 
-The new deployment was checked on December 12, 2026: `OPTIONS /tester/run-all` returned **HTTP 200** with **`Allow: OPTIONS, POST`**, and the public tester schema returned HTTP 200. This supersedes the earlier 404 route check. These were read-only checks; they do not establish that all server tests pass.
+The README records a December 12, 2026 read-only check in which
+`OPTIONS /tester/run-all` reportedly returned **HTTP 200** with
+**`Allow: OPTIONS, POST`**, and the tester schema reportedly returned HTTP
+200. The raw request/response evidence is not preserved in this repository, so
+these observations are not independently verifiable here. They do not establish
+that the suite passed or identify the deployed commit.
 
 The following commands need no source checkout or launcher file:
 
@@ -639,13 +644,29 @@ The following commands need no source checkout or launcher file:
 
 Add `> ./aimark-all-tests.json` after the complete command to save its formatted JSON instead of printing it. The combined suite runs installed tests with temporary databases and in-process HTTP fixtures; the live API tests above exercise the selected public system. The combined suite preserves intentional long-audio skips. Inspect `status` and `report.successful`; HTTP success is not a passing test verdict. If this POST response is lost before a complete record arrives, do not automatically retry it: it exposes no early ID for recovery.
 
-### Previously captured live API reports
+### Cross-team execution evidence
 
-Before this redeployment, direct terminal setup/run/report sessions on December 12, 2026 returned **16 pass / 1 fail** for AIMArk's 17-case self-suite (`watermark-persistence`, diagnostic image-conversion losses), and **13 pass / 2 fail** for the 15-case companion suite (`malformed-upload` and `multiple-files`, HTTP 202 instead of expected 400). The exported JSON files retain those exact historical results. The read-only route check after redeployment does not replace those reports or claim new outcomes.
+The committed reports in this version directory are dated **November 21,
+2026**, not December 12. They record an AIMArk self-test with **15 pass, 0
+fail**; a companion-profile test with **13 pass, 2 fail**; and a strict
+optional-text companion test with **7 pass, 8 fail**. See
+[`aimark-report.json`](aimark-report.json),
+[`companion-report.json`](companion-report.json), and
+[`companion-strict-report.json`](companion-strict-report.json), plus
+[`docs/companion-verification/`](docs/companion-verification/).
+
+The README previously reported December 12 outcomes of 16/1 for AIMArk and
+13/2 for the companion, but matching dated JSON artifacts or raw execution
+logs were not found in the repository. Treat those counts and their described
+failure details as **unverified claims**, not as evidence. The read-only route
+check above does not replace suite reports or claim new outcomes.
 
 The companion YAML describes application operations and system session setup/report, not a companion suite-launching tester. A confirmed companion tester base implementing setup/run/report remains necessary for reverse execution. No companion runner URL is guessed, no placeholder is sent, and AIMArk's deployment cannot publish the companion's tests. AIMArk accepts incoming system sessions on its public `/system` base. If outgoing setup returns 403, the deployed target policy needs operator approval. HTTP commands cannot bypass it.
 
-The protected `tester.openapi.yaml`, backend structure and AWS configuration remain unchanged. Optional file-based launchers remain in `scripts/`; these direct commands do not use them.
+The backend structure and AWS configuration are unchanged. The local
+`tester.openapi.yaml` now describes profile-specific case counts; no deployed
+API schema or AWS configuration was changed. Optional file-based launchers
+remain in `scripts/`; these direct commands do not use them.
 
 ## Optional file-based all-tests PowerShell launcher
 
@@ -722,7 +743,9 @@ curl --fail --silent --show-error --max-time 30 'http://aimark-env.eba-vhpawqa3.
 
 Select `companion-survey-v1` explicitly for the companion's survey/audio protocol. It does not establish conformance to the optional-text contract. Keep `text-v1` for AIMArk's own optional-text API. Do not silently switch profiles after failures or infer the deployed case count from this README; use the returned report.
 
-In this checkout, the code defines 17 `text-v1` cases and 15 `companion-survey-v1` cases; the descriptive `/test/run` summary in `tester.openapi.yaml` still says fifteen. This documentation update leaves that specification unchanged. The commands use the actual report rather than assuming a case count.
+In this checkout, `text-v1` defines 17 cases and `companion-survey-v1`
+defines 15. The tester OpenAPI describes the selected profile rather than
+assigning one fixed case count to both.
 
 ### PowerShell: choose one setup, then run and retrieve its report
 
@@ -1004,7 +1027,16 @@ curl --silent --show-error --max-time 30 --get --data-urlencode "session_id=$CAL
 cat system-coverage.json
 ```
 
-System project uploads use multipart `file` plus optional text `payload` (at most 64 characters), not browser `user-file` or survey `ai_status`/`ai_tools`. Upload returns 202; poll the job, download when completed, then detect that download. The system coverage report contains `coverage.code`; it is not the tester's suite `results`. Null coverage counts mean unavailable measurement.
+The checked-in system API accepts multipart `file` plus optional text `payload`
+(at most 64 characters), not the survey fields `ai_status` and repeated
+`ai_tools` described in the pod project contract. It implements metadata-based
+watermarking in `system_service/media.py`; this is separate from the browser,
+CLI, and FH-v1 content-based methods. Do not treat its local OpenAPI as proof
+of conformance to a different or protected shared contract. Record the
+discrepancy for pod/team resolution rather than silently changing the contract.
+Upload returns 202; poll the job, download when completed, then detect that
+download. The system coverage report contains `coverage.code`; it is not the
+tester suite's `results`. Null coverage counts mean unavailable measurement.
 
 ### Error handling and server settings
 
@@ -1078,7 +1110,7 @@ The tester sends `X-Test-Session-Id` with project requests so the target can ass
 | Location | Responsibility |
 | --- | --- |
 | `system_service/` | FastAPI system, durable job processing and media encoding/detection. |
-| `system_service/openapi.yaml` | System contract from the supplied `project(1).yaml`. Its two `components` sections are merged so every schema reference resolves. |
+| `system_service/openapi.yaml` | OpenAPI for the checked-in metadata/text API implementation. Its contract differs from the survey fields in the pod project specification; confirm the agreed interface before claiming interoperability. |
 | `tester_service/` | FastAPI tester, target HTTP client, ordered cases and stored reports. |
 | `tester.openapi.yaml` | Tester setup, run and report contract. |
 | `application.py` | Combined server for a single-host deployment, with the browser and the two API prefixes. |
@@ -1163,6 +1195,7 @@ to activate it first.
 | Pillow >= 10.0 | Reading, marking, and saving images. |
 | NumPy >= 1.24 | Binary marker processing and audio signal calculations. |
 | imageio-ffmpeg >= 0.6.0 | Locating FFmpeg for audio/video decoding and encoding. |
+| soundfile >= 0.13, < 1 | Reading and writing audio data used by the FH-v1 workflow. |
 | reedsolo >= 1.7.0, < 2 | Historical survey codec. Reed–Solomon parity and correction for survey payloads. |
 
 The standard Windows wheel for `imageio-ffmpeg` includes FFmpeg. If a different
@@ -1279,7 +1312,9 @@ Upload forms use `multipart/form-data` with the file field named `user-file`.
 | GET, POST | `/` | Redirects to `/system`. |
 | GET | `/system` | Displays the watermark form. |
 | POST | `/insert_submit` | Marks one upload and displays `postWatermark.html`. |
-| GET | `/download` | Downloads the current marked bytes using the uploaded filename. |
+| GET | `/download` | Downloads the shared fallback result; progress-enabled uploads use their per-upload download route. |
+| GET | `/watermark-progress/<job_id>` | Returns progress for the identified upload. |
+| GET | `/watermark-progress/<job_id>/download` | Downloads that upload's result. |
 | GET | `/detection` | Displays the detection form. |
 | POST | `/detection` | Calls `detect_watermark_bytes()` and redirects with HTTP 303 to the matching result URL. |
 | GET | `/detection/found` | Displays `watermarkFound.html`. |
@@ -1371,15 +1406,17 @@ The detection command's exit status does not distinguish found from not found.
 
 ## How the marker works
 
-All formats use one fixed 64-bit identifier, `a6d35c9e71b48f02`. It does not
-contain a user ID, filename, timestamp, or unique record for each upload.
+The browser/CLI and HTTP API use separate marker formats. Their fixed
+signatures are not unique per upload and are not authenticated provenance.
 
-**Images.** The bits form an opaque black-and-white 8-by-8 grid in the upper-left
-corner. Cells are 1 to 4 pixels wide, producing a marker up to 32 by 32 pixels.
-EXIF orientation is applied before marking. PNG transparency is preserved
-outside the marker. JPEG output uses quality 95 with chroma subsampling disabled.
-Detection tries each cell size, requires at least 62 of 64 matching bits, and
-checks that the white and black cells have sufficient brightness contrast.
+**Images.** Still-image marking uses a fixed 64-bit signature embedded by
+quantizing Haar vertical-detail coefficients in selected 2-by-2 blocks of the
+blue channel. It preserves dimensions and alpha and verifies the encoded
+result. Detection uses a 95% bit-agreement threshold; the score is not a
+calibrated probability. Lossless PNG is recommended because JPEG re-encoding
+can damage the coefficients. This Version 0.5 path does not include Version
+0.4's layered Fibonacci-plus-Haar image path; the intended design difference
+or integration omission remains for team confirmation.
 
 **Audio.** FFmpeg decodes the input to 48 kHz PCM. MP3 uses floating-point
 PCM to preserve decoded peaks. The encoder chooses
@@ -1404,12 +1441,13 @@ lossy encoding, low-pass filtering, or downsampling can remove the mark.
 For an archival copy or if the MP3 or M4A export fails verification, try a
 48 kHz PCM WAV copy of the original.
 
-**Video.** The first video stream gets a Haar watermark on every frame and a
-Fibonacci pixel watermark on its first full-size frame. Detection checks the
-first frame and also recognizes the older grid. The first audio track receives
-the ultrasonic watermark when it is at least 1.28 seconds long. Quiet tracks
-use a low fixed level for the ultrasonic tones. Encoding pads odd dimensions
-to even dimensions and very small frames to the capacity of the two marks.
+**Video.** Each processed frame receives a Haar-detail mark; the first full-size
+frame also receives a Fibonacci pixel-pair mark. Detection examines the first
+frame. When present and long enough, the first audio track is marked with the
+ultrasonic audio method; later audio tracks are not retained as separate
+tracks. Video is re-encoded, odd dimensions are padded to even dimensions, and
+small frames may be padded to marking capacity. Re-encoding can change quality,
+size, timing, metadata, and audio/video stream details.
 
 | Output | Video encoding | Audio encoding |
 | --- | --- | --- |
@@ -1428,17 +1466,18 @@ file extension does not preserve the original codec settings.
   result does not establish that a file was created by a human.
 - Cropping, resizing, trimming, compression, and other edits can prevent
   detection. The checks expect the marker at its original location or start time.
-- The current web app holds one marked download in module-level variables,
-  shared by clients in the same server process. It has no per-user isolation or
-  concurrency protection. Separate server workers do not share that download.
-- Every new watermark submission clears the previous download before validating
-  the new upload. Restarting the app also loses the download. Detection does not
-  clear it.
-- Uploaded and processed bytes are held in memory. Audio/video processing also
-  uses temporary files, which are cleaned up when processing finishes. There is
-  a 500 MiB file limit and a 501 MiB request limit, with no processing queue or
-  persistent upload store.
-- The browser uses the single-file workflow. The system API stores each job and its download separately.
+- Progress-enabled uploads have per-upload temporary result storage for up to
+  one hour; cleanup happens on a subsequent upload and does not guarantee
+  secure erasure. Identifier-based access is not user authentication.
+- Standard form fallback downloads still use shared process-wide globals and
+  have no per-user isolation. The API job store is separate from both browser
+  workflows.
+- The standalone FH-v1 audio implementation requires at least 30 seconds.
+  Its full-length stress tests are skipped unless
+  `ECE30861_LONG_AUDIO_TESTS=1` is set.
+- The cross-team `/tester/run-all` route starts a combined suite with one
+  active run per instance and a 600-second worker limit. No authentication
+  guarantee or production resource-exhaustion assessment is established.
 
 ## Automatic tester
 
@@ -1464,20 +1503,30 @@ Run the local automatic tester from the project directory:
 ```
 
 The default run uses synthetic samples and the [bundled stock media](testing/fixtures/README.md).
-It checks all 14 accepted
-extensions, watermark/detection round trips, short audio, video frames and
-optional audio, variable frame timing, and delayed audio. The web checks cover
-concurrent uploads, download isolation and expiry, invalid input, and the
-automatic tester's status and report handling. The suite also checks the
-500 MiB file / 501 MiB request settings against nginx and uses a smaller cap
-to exercise exact size boundaries.
+It checks all 14 accepted extensions, watermark/detection round trips, short
+audio, video frames and optional first-track audio, variable frame timing, and
+delayed audio. Web tests cover per-upload progress, result storage/expiry,
+legacy fallback behavior, invalid input, and tester status/report handling.
+The suite also checks the 500 MiB file / 501 MiB request settings against nginx
+and uses a smaller cap to exercise exact size boundaries.
 
 For a faster image/web/configuration/command-line check, or a JSON report:
 
 ```powershell
 .\.venv\Scripts\python.exe tester.py --quick
 .\.venv\Scripts\python.exe tester.py --report test-report.json
+.\.venv\Scripts\python.exe tester.py --all --report all-results.json
+.\.venv\Scripts\python.exe -m testing.run_http_suite
+.\.venv\Scripts\python.exe -m testing.run_http_suite --strict
 ```
+
+`--all` runs the full regression, unit, integration and contract set. The HTTP
+suite's default mode fails the command for required-case failures but may
+report a failing `watermark-persistence` diagnostic with exit 0. `--strict`
+requires diagnostics to pass too and therefore returns nonzero for that
+diagnostic failure. The diagnostic remains visible in both reports and is not
+counted as a required-case pass. The long FH-v1 test runs only when
+`ECE30861_LONG_AUDIO_TESTS=1` is set in the test process environment.
 
 The tester prints a pass/fail summary. Exit codes are `0` for success, `1` for
 failed checks, and `2` for setup, command arguments, or report-writing errors.

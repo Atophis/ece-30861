@@ -1,5 +1,10 @@
 # AI Media Watermarking Service — Version 0.4
 
+Version 0.4 is retained for comparison and separate CI coverage. Version 0.5
+is the newer release candidate based on repository evidence, but final-release
+selection has not been formally confirmed by the team. See the [Phase 6 evidence
+register](../docs/phase6/final-verification-evidence.md).
+
 ## Test AIMArk and the companion service
 
 The tester now accepts both the Elastic Beanstalk and Lightsail system bases.
@@ -371,15 +376,16 @@ The detection command's exit status does not distinguish found from not found.
 
 ## How the marker works
 
-All formats use one fixed 64-bit identifier, `a6d35c9e71b48f02`. It does not
-contain a user ID, filename, timestamp, or unique record for each upload.
+The browser/CLI signatures and HTTP API marker are distinct formats. Their
+fixed identifiers are not unique per upload and are not authenticated provenance.
 
-**Images.** The bits form an opaque black-and-white 8-by-8 grid in the upper-left
-corner. Cells are 1 to 4 pixels wide, producing a marker up to 32 by 32 pixels.
-EXIF orientation is applied before marking. PNG transparency is preserved
-outside the marker. JPEG output uses quality 95 with chroma subsampling disabled.
-Detection tries each cell size, requires at least 62 of 64 matching bits, and
-checks that the white and black cells have sufficient brightness contrast.
+**Images.** The browser and CLI layer a Fibonacci pixel-pair signature in the
+red channel with a Haar wavelet signature in the blue channel. Dimensions and
+alpha are preserved; PNG is preferred because JPEG recompression may damage
+the signatures. Detection reports either surviving layer, while the encoder
+verifies both after embedding. This is different from Version 0.5's still-image
+Haar-only path. `spread_spectrum_watermark.py` is an additional standalone,
+keyed/reference-based implementation and is not the default browser pipeline.
 
 **Audio.** FFmpeg decodes the input to 48 kHz PCM. MP3 uses floating-point
 PCM to preserve decoded peaks. The encoder chooses
@@ -404,9 +410,12 @@ lossy encoding, low-pass filtering, or downsampling can remove the mark.
 For an archival copy or if the MP3 or M4A export fails verification, try a
 48 kHz PCM WAV copy of the original.
 
-**Video.** FFmpeg draws the visual grid on every frame. Detection checks the
-decoded first frame. Processing selects the first video stream and, when
-available, the first audio stream. Odd dimensions are padded to even dimensions.
+**Video.** Version 0.4 retains the visible binary grid on frames and checks the
+decoded first frame. It selects the first video stream and, when present, the
+first audio stream; it does not add a separate watermark to that audio track.
+Odd dimensions are padded to even dimensions. Version 0.5's Haar-per-frame,
+first-frame Fibonacci, and conditional first-audio-track marking are not part
+of this Version 0.4 path.
 
 | Output | Video encoding | Audio encoding |
 | --- | --- | --- |

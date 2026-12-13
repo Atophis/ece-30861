@@ -1,11 +1,70 @@
 # Phase 6 — Final verification evidence register
 
-**System:** AIMark, Version 0.4
-**Evidence date:** December 12, 2026
-**Integrated source tested:** `main`, commit [`ec0ea04b59b5cf1a0b39fbf0973b73155c533768`](https://github.com/LVilleg/ece-30861/commit/ec0ea04b59b5cf1a0b39fbf0973b73155c533768)
-**Environment:** GitHub Actions, Ubuntu, Python 3.12.16 for the December 12 test jobs.
+**System:** AIMark Version 0.5 candidate and retained Version 0.4 baseline
 
-This register consolidates the latest source-level verification evidence for the Phase 6 report. It distinguishes automated acceptance checks from qualitative/manual conditions and from service deployment testing. CI results below were run on the integrated source commit; they do not establish that the production deployment was tested.
+**Reconciled:** December 13, 2026
+
+**Candidate source reviewed:** `main`, commit [`c1f7edb410ab49a7c1d045111e36351e78197a45`](https://github.com/LVilleg/ece-30861/commit/c1f7edb410ab49a7c1d045111e36351e78197a45).
+
+**Release identity:** Version 0.5 is the newer repository-evidenced candidate, not a formally confirmed final release. Deployment identity remains unverified.
+
+This register is authoritative for the evidence available in this checkout. It
+keeps Version 0.4 CI evidence separate from Version 0.5 local evidence,
+distinguishes automated checks from qualitative/manual acceptance, and does
+not infer deployment identity from source tests.
+
+## Candidate Version 0.5 — local execution on December 13, 2026
+
+| Item | Recorded evidence |
+|---|---|
+| Tested version and commit | `Version_0.5`; `main`, `c1f7edb410ab49a7c1d045111e36351e78197a45` |
+| Environment | Linux x86_64, Python 3.12.3; dependencies installed from `Version_0.5/requirements.txt`; environment/package inventory retained. |
+| Full local suite | `python tester.py --all --report all-results.json`: **152 run, 151 passed, 1 skipped, 0 failures, 0 errors**. The skip is `test_audio_fh.AudioFileTests.test_long_encodes_and_post_cap_signal`, conditional on `ECE30861_LONG_AUDIO_TESTS=1`. |
+| Legacy regression | `python tester.py --quick --report regression-quick.json`: **35/35 passed**; `python tester.py --report regression-full.json`: **48/48 passed**. |
+| HTTP tester | `python -m testing.run_http_suite`: **16/16 required cases passed**, with visible `watermark-persistence` diagnostic **15/27 subchecks failed**; default exit 0. `--strict`: same diagnostic outcome, exit 1. This diagnostic failure is not hidden or counted as a required-case failure. |
+| AC-01–03 | `python -m unittest testing.test_marking_benchmark -v` and `python -m testing.marking_benchmark --output marking-results.json`: all checks passed. AC-01 20/20 positives + 4/4 rejections; AC-02 21/21 + 4/4; AC-03 17/17 + 2/2. Human-facing conditions remain unverified. |
+| AC-04 and robustness | `python -m unittest testing.test_detection_benchmark -v` and `python -m testing.detection_benchmark --robustness --output detection-results.json`: 100/100 intact classifications; separately, 10/50 (20%) transformed marks detected. Robustness is not included in AC-04. |
+| Coverage | **84.68% combined**, **87.01% statement**, **76.02% branch**, with configured exclusions. |
+| Static checks | `ruff check . --select E4,E7,E9,F`: passed. `pip-audit -f json`: no known vulnerabilities in the scanned environment/dependencies. |
+| Evidence snapshot | [Version 0.5 local artifacts and provenance](evidence/2026-12-13-c1f7edb-v0.5-local/README.md). |
+| CI state | New Version 0.5 jobs have not yet produced branch/PR Actions artifacts. Their results are pending; this local snapshot is not a substitute. |
+
+These AC benchmarks exercise the metadata-based `system_service/media.py`
+implementation. They do not measure equivalent performance of the browser,
+CLI, wavelet/Fibonacci, ultrasonic audio, video, or standalone FH-v1 paths.
+
+## Latest verified Version 0.4 CI — December 13, 2026
+
+The latest successful preserved workflow artifacts are for `Version_0.4`,
+`main`, commit `c1f7edb410ab49a7c1d045111e36351e78197a45`, on GitHub Actions
+Ubuntu/Python 3.12:
+
+- [AC-01–03 workflow run 49061847181](https://github.com/LVilleg/ece-30861/actions/runs/49061847181) passed: AC-01 20/20 positives and 4/4 rejections; AC-02 21/21 and 4/4; AC-03 17/17 and 2/2.
+- [Python tests, AC-04, static-analysis run 49061847135](https://github.com/LVilleg/ece-30861/actions/runs/49061847135) passed. Regression: **146 tests, 145 passed, 1 skipped, no failures/errors**; legacy `tester.py`: **38/38 passed**. The skip is the conditional full-length FH-v1 audio test.
+- AC-04: **100/100** classifications. Supplementary robustness: **10/50 (20%)**.
+- Coverage: **82.00% combined**, **84.31% statement**, **73.72% branch**.
+- Configured Ruff checks passed; pip-audit reported no known vulnerabilities in the scanned Python dependencies.
+- Archived logs and JSON: [Version 0.4 Actions snapshot](evidence/2026-12-13-c1f7edb-v0.4-actions/README.md).
+
+The existing Version 0.4-specific sections below retain and detail earlier
+evidence for commit `ec0ea04b59b5cf1a0b39fbf0973b73155c533768`. Do not replace
+those historical reports with the newer `c1f7edb` results or attribute the
+newer results to the older SHA.
+
+## Cross-team HTTP execution evidence
+
+| Suite owner/profile/date | Target and target release identity | Reported results | Contract mismatch / gap |
+|---|---|---|---|
+| AIMark-owned tester, report format 1.0.0 / `text-v1`, 2026-11-21 18:21 UTC | AIMark Elastic Beanstalk `/system`; deployed release SHA unknown. Tester URL in artifact is loopback `127.0.0.1:8001`; tester source SHA not recorded. | 15 pass, 0 fail/error/skip. Report: [`aimark-report.json`](../../Version_0.5/aimark-report.json). | November evidence, not the unverified December claim; this profile predates the current 17-case default. |
+| AIMark-owned tester, report format 1.0.0 / `companion-survey-v1`, 2026-11-21 18:22 UTC | Companion Lightsail `/system`; deployed release SHA unknown. Tester source SHA not recorded. | 13 pass, 2 fail, 0 error/skip. `malformed-upload` and `multiple-files` accepted HTTP 202 instead of expected 400. Report: [`companion-report.json`](../../Version_0.5/companion-report.json). | Compatibility profile only; not full shared-contract or cross-detector conformance. |
+| AIMark-owned tester, report format 1.0.0 / strict `text-v1`, 2026-11-21 18:21 UTC | Companion Lightsail `/system`; deployed release SHA unknown. Tester source SHA not recorded. | 7 pass, 8 fail, 0 error/skip. Multiple uploads returned HTTP 400 instead of expected 202; `multiple-files` returned 200 instead of 400. Report: [`companion-strict-report.json`](../../Version_0.5/companion-strict-report.json). | Optional-text profile is not compatible with observed companion survey behavior. |
+
+The Version 0.5 README also describes December 12 suite counts of 16/1 and
+13/2. Matching dated JSON or raw logs were not found; those counts remain
+unverified. Its separate read-only `OPTIONS /tester/run-all` observation does
+not demonstrate a suite pass or deployed commit. Reverse-direction execution
+with the companion's own tester remains blocked because its confirmed tester
+URL and report are unavailable.
 
 ## Release and execution identity
 
